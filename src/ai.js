@@ -1,7 +1,9 @@
 // The AI plans slides. It is never given the figures and never writes any.
 import { COURSES, VIEWS } from './metrics.js';
 import { METRICS, SPLITS, cleanDates, cleanSlide, fill } from './query.js';
-import { PRESETS, dow, today, WD } from './dates.js';
+import { PRESETS, add, dow, today, WD } from './dates.js';
+import { ads, group } from './metrics.js';
+import { watch, watchText } from './watch.js';
 const SCHEMA = () => `You plan PowerPoint decks for the marketing lead of Artium, a music academy with centres at Alwarpet and Thoraipakkam (both in Chennai) and Bangalore. The dashboard fills in every number itself, so you only choose slides.
 
 Reply with JSON only:
@@ -52,9 +54,36 @@ export async function askAI(question, d, f, history, signal) {
 Metrics and the splits each allows:
 ${Object.entries(METRICS).map(([k, m]) => `${k} (${m.t}): ${m.by.join(', ')}`).join('\n')}
 Meaning: leads = people from Meta and Google in the CRM, each phone once. all_leads = every source. meta_leads = leads counted by Meta itself. Conversions and collections = the Fresh Sales tabs (all fresh admissions, total receipts). Costs divide total Meta and Google spend by the count. Chennai's ad spend covers both Chennai centres, so costs exist by city only. Futwork show-up matches phone numbers to the visit sheets.
-Sheets cover: leads ${c.leads?.from} to ${c.leads?.to}; Meta spend ${c.meta?.from} to ${c.meta?.to}; Google spend ${c.google?.from} to ${c.google?.to}; ads ${c.ads?.from} to ${c.ads?.to}; visits ${c.visits?.from} to ${c.visits?.to}; conversions ${c.sales?.from} to ${c.sales?.to}; Futwork bookings ${c.appts?.from} to ${c.appts?.to}. There is no CTR, CPM, CPC, renewals or call data.
+Sheets cover: leads ${c.leads?.from} to ${c.leads?.to}; Meta spend ${c.meta?.from} to ${c.meta?.to}; Google spend ${c.google?.from} to ${c.google?.to}; ads ${c.ads?.from} to ${c.ads?.to}; visits ${c.visits?.from} to ${c.visits?.to}; conversions ${c.sales?.from} to ${c.sales?.to}; Futwork bookings ${c.appts?.from} to ${c.appts?.to}. Ad-level CTR, CPM, CPC, impressions, frequency and hook rate exist from ${c.adsFull?.from || 'no date'} (metrics meta_impressions, meta_ctr, meta_cpm, meta_cpc, meta_frequency, meta_hook). Teacher hiring ads are never included. There is no renewals or call data.
 Today is ${WD[dow(t)]} ${t}. If no dates are named, use this month.
 Answer in one to four short plain sentences, the direct answer first, with the dates it covers. No markdown, no headings. Say when something is missing or the sample is too small to judge. Compare with another period only if the question asks for it. For "why" questions, say what moved and that the numbers show what changed, not the cause.`;
+  const msgs = [{ role: 'user', content: sys + '\n\nReply "Ready".' }, { role: 'assistant', content: 'Ready' }, ...history.slice(0, 4).reverse().flatMap((h) => (h.a?.text ? [{ role: 'user', content: h.q }, { role: 'assistant', content: h.a.text }] : [])), { role: 'user', content: question }];
+  const out = await ai(msgs, { tools, signal });
+  return { text: out.text.trim(), tables: used.slice(-2) };
+}
+
+// The Meta ads assistant: reads ad-by-ad numbers and the watch list, and suggests what to do.
+const ADBY = ['campaign', 'adset', 'ad', 'placement', 'city', 'date'];
+export function adTable(d, { from, to, city, by = 'ad', contains } = {}) {
+  const last = d.cover.adsFull?.to || d.cover.ads?.to || today(), ok = (x) => /^20\d\d-\d\d-\d\d$/.test(x || '');
+  const a = ok(from) ? from : add(last, -6), b = ok(to) ? to : last, k = ADBY.includes(by) ? by : 'ad';
+  const rows = d.ads.filter((x) => x.date >= a && x.date <= b && (!city || x.city === city) && (!contains || [x.campaign, x.adset, x.ad].join(' ').toLowerCase().includes(String(contains).toLowerCase())));
+  const r = (n) => (n == null ? null : Math.round(n * 100) / 100), pct = (n) => (n == null ? null : Math.round(n * 10000) / 100);
+  const line = (name, x) => { const m = ads(x); return { name, spend: r(m.spend), leads: m.leads, cpl: r(m.cpl), impressions: m.impr, link_clicks: m.clicks, ctr_pct: pct(m.ctr), cpc: r(m.cpc), cpm: r(m.cpm), frequency_per_day: r(m.freq), hook_pct: pct(m.hook), hold_pct: pct(m.hold) }; };
+  const list = [...group(rows, k)].map(([n, x]) => line(n, x)).sort((x, y) => (k === 'date' ? (x.name < y.name ? -1 : 1) : y.spend - x.spend)).slice(0, 40);
+  return { from: a, to: b, city: city || 'Chennai and Bangalore', by: k, rows: list, total: line('Total', rows) };
+}
+export async function askMeta(question, d, city, history, signal) {
+  const ai = await aiReady();
+  if (!ai) throw { code: 'not_granted' };
+  const t = today(), used = [], c = d.cover, alerts = watch(d, city, t);
+  const tools = [{ name: 'get_ads', description: 'Meta ad numbers for a date range, grouped one way. Rates are worked out from the sums. Dates default to the latest 7 days in the sheet.', inputSchema: { type: 'object', properties: { from: { type: 'string', description: 'YYYY-MM-DD' }, to: { type: 'string', description: 'YYYY-MM-DD' }, city: { type: 'string', enum: ['Chennai', 'Bangalore'] }, by: { type: 'string', enum: ADBY }, contains: { type: 'string', description: 'Only campaigns, ad sets or ads whose name has this text' } } }, execute(input) { const x = adTable(d, input); used.push(x); return x; } }];
+  const sys = `You are the Meta ads assistant for the marketing lead of Artium, a music academy with centres in Chennai (Alwarpet, Thoraipakkam) and Bangalore (Whitefield). Look up every figure with get_ads and never state a number you did not look up. You may work out simple sums and ratios from looked-up figures.
+Ad data with impressions and clicks runs ${c.adsFull?.from} to ${c.adsFull?.to}; older days have spend and leads only. Leads are Meta form fills counted by Meta. Teacher hiring ads are left out and must never be discussed as marketing.
+Today is ${WD[dow(t)]} ${t}. If no dates are named, use the latest 7 days in the sheet.${city ? ` She is looking at ${city}.` : ''}
+The dashboard's own checks found this, for the latest 7 days against the 7 before:
+${watchText(alerts) || 'Nothing flagged.'}
+Answer in two to six short plain sentences, no markdown or headings, direct answer first, with the dates it covers. When she asks what is wrong or what to do, give specific, practical suggestions naming the ads or ad sets (pause, move budget, refresh the creative, widen the audience, fix the first 3 seconds). Say when the numbers are too small to judge. Numbers show what changed, not why; say so for "why" questions.`;
   const msgs = [{ role: 'user', content: sys + '\n\nReply "Ready".' }, { role: 'assistant', content: 'Ready' }, ...history.slice(0, 4).reverse().flatMap((h) => (h.a?.text ? [{ role: 'user', content: h.q }, { role: 'assistant', content: h.a.text }] : [])), { role: 'user', content: question }];
   const out = await ai(msgs, { tools, signal });
   return { text: out.text.trim(), tables: used.slice(-2) };

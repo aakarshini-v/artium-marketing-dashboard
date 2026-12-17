@@ -33,6 +33,11 @@ export function funnel(d, r, v, channel) {
 export function meta(rows) { const spend = sum(rows, 'spend'), leads = sum(rows, 'leads'); return { spend, leads, cpl: div(spend, leads) }; }
 export const metaFor = (d, r, v) => (covered(d, 'meta', r) ? meta(pick(d.meta, r, v)) : { spend: null, leads: null, cpl: null });
 export const adRows = (d, r, v) => pick(d.ads, r, v).filter((x) => !x.hiring);
+// Full ad metrics. Rates use only the days that have impressions (the "Meta Ads" tab), so older days never water them down.
+export function ads(rows) {
+  const f = rows.filter((x) => x.full), has = f.length > 0, s = (k) => (has ? sum(f, k) : null), fs = s('spend'), impr = s('impr'), reach = s('reach'), clicks = s('clicks'), all = s('allClicks');
+  return { ...meta(rows), impr, reach, clicks, ctr: div(all, impr), linkCtr: div(clicks, impr), cpc: div(fs, clicks), cpm: impr ? (fs / impr) * 1000 : null, freq: div(impr, reach), hook: div(s('hookN'), impr), hold: div(s('holdN'), impr), video: s('video') };
+}
 export function futwork(d, r, v) {
   if (!r || !covered(d, 'appts', r)) return { shared: null, booked: null, visited: null, bookRate: null, showRate: null, l2v: null };
   const ap = bookings(pick(d.appts, r, v)), due = ap.filter((a) => a.status !== 'Upcoming').length, visited = ap.filter((a) => a.status === 'Visited').length;

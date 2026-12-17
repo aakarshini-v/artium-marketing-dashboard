@@ -38,7 +38,14 @@ export function normalize(raw, { names = false, today } = {}) {
   for (const x of get('leads', 'Date Fxed', { p: 'Phone', c: 'Course', s: 'UTM Source', o: 'Offline Center: Offline Center Name' })) { const centre = leadCentre(x.o); d.leads.push({ date: x.date, pid: pid(x.p), centre, city: cityOf(centre), channel: leadChannel(x.s), course: course(x.c) }); }
   for (const x of get('meta', 'Day', { n: 'Campaign Name', a: 'Amount Spent', l: 'Leads', c: 'Centre' })) if (!/hiring/i.test(x.n)) d.meta.push({ date: x.date, campaign: x.n, city: /bang/i.test(x.c) ? 'Bangalore' : x.c ? 'Chennai' : cityFromName(x.n), spend: num(x.a), leads: num(x.l) });
   for (const x of get('google', 'Day', { n: 'Campaign Name', a: 'Cost (Spend)', c: 'Centre' })) d.google.push({ date: x.date, campaign: x.n, city: /bang/i.test(x.c) ? 'Bangalore' : x.c ? 'Chennai' : cityFromName(x.n), spend: num(x.a) });
-  for (const x of get('ads', 'Day', { n: 'Campaign Name', s: 'Ad Set Name', ad: 'Ad Name', a: 'Amount Spent', l: 'Results' })) { const hiring = /hiring/i.test(x.n); d.ads.push({ date: x.date, campaign: x.n, adset: x.s, ad: x.ad, city: cityFromName(hiring ? x.s : x.n), hiring, spend: num(x.a), leads: num(x.l) }); }
+  // Ad by ad. The "Meta Ads" tab has the full daily breakup; the older "Meta Offline" sheet fills the days before it starts.
+  // Teacher hiring ads are kept apart in d.hiring and never counted with marketing.
+  const ad = (x, extra) => { const hiring = /hiring/i.test(x.n + ' ' + x.s); return { date: x.date, campaign: x.n, adset: x.s, ad: x.ad, city: cityFromName(hiring ? x.s : x.n + ' ' + x.s), hiring, spend: num(x.a), ...extra }; };
+  const full = raw.adsDaily ? get('adsDaily', 'Day', { n: 'Campaign name', s: 'Ad set name', ad: 'Ad name', pl: 'Placement', st: 'Delivery status', im: 'Impressions', re: 'Reach', lc: 'Link clicks', ctr: 'CTR (all)', a: 'Amount spent (INR)', rt: 'Result type', l: 'Results', v: 'Video plays at 75%', hk: 'Hook Rate', hd: 'Hold Rate (Impressions)' }).filter((x) => x.n) : [];
+  const start = full.reduce((m, x) => (x.date < m ? x.date : m), '9999');
+  for (const x of full) { const im = num(x.im); d.ads.push(ad(x, { full: true, placement: String(x.pl || '').trim() || 'Not given', status: key(x.st), leads: /lead/i.test(x.rt) ? num(x.l) : 0, impr: im, reach: num(x.re), clicks: num(x.lc), allClicks: (num(x.ctr) * im) / 100, video: num(x.v), hookN: num(x.hk) * im, holdN: num(x.hd) * im })); }
+  for (const x of get('ads', 'Day', { n: 'Campaign Name', s: 'Ad Set Name', ad: 'Ad Name', a: 'Amount Spent', l: 'Results' })) if (x.date < start) d.ads.push(ad(x, { leads: num(x.l) }));
+  d.hiring = d.ads.filter((x) => x.hiring); d.ads = d.ads.filter((x) => !x.hiring);
   const C = ['Alwarpet', 'Thoraipakkam', 'Bangalore'];
   for (const centre of C) {
     const city = cityOf(centre);
@@ -63,7 +70,8 @@ export function normalize(raw, { names = false, today } = {}) {
     s.channel = v && v.channel !== 'Other' ? v.channel : l && (l.channel === 'Meta' || l.channel === 'Google') ? l.channel : v || l ? 'Other' : 'Not matched';
   }
   d.cover = {};
-  for (const k of ['leads', 'meta', 'google', 'ads', 'visits', 'sales', 'appts']) { const x = d[k].map((r) => r.date).sort(); d.cover[k] = x.length ? { from: x[0], to: x.at(-1), rows: x.length } : null; }
+  for (const k of ['leads', 'meta', 'google', 'ads', 'hiring', 'visits', 'sales', 'appts']) { const x = d[k].map((r) => r.date).sort(); d.cover[k] = x.length ? { from: x[0], to: x.at(-1), rows: x.length } : null; }
+  { const x = d.ads.filter((r) => r.full).map((r) => r.date).sort(); d.cover.adsFull = x.length ? { from: x[0], to: x.at(-1), rows: x.length } : null; }
   // The sheets go back before 2025 and only rows from 2025 are sent, so January 2025 is complete.
   for (const k of ['visits', 'sales']) if (d.cover[k] && d.cover[k].from.startsWith('2025-01')) d.cover[k].from = '2025-01-01';
   d.byCentre = {};

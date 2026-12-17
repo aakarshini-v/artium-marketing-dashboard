@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { ArrowUp, Plus, Pencil, ChevronLeft, ChevronRight, Play, Image as Img, ExternalLink, Check } from 'lucide-react';
+import { AlertTriangle, Eye, ThumbsUp, Sparkles, ArrowUp, Plus, Pencil, ChevronLeft, ChevronRight, Play, Image as Img, ExternalLink, Check } from 'lucide-react';
 import { Bars, Card, Chart, Delta, Empty, Form, Pill, SearchBox, Seg, Stat, Table } from './ui.jsx';
 import { add, addMonths, dow, grain, long, monthEnd, monthName, monthStart, resolve, short, span, WD } from './dates.js';
-import { AGES, CENTRES, COURSES, adRows, bookings, counts, covered, div, fmt, funnel, futwork, group, meta, metaFor, pick, series, sum } from './metrics.js';
-import { askAI } from './ai.js';
+import { AGES, CENTRES, COURSES, adRows, ads, bookings, counts, covered, div, fmt, funnel, futwork, group, meta, metaFor, pick, series, sum } from './metrics.js';
+import { askAI, askMeta } from './ai.js';
+import { watch } from './watch.js';
 import { course as courseOf } from './normalize.js';
 import { HOLIDAYS } from './holidays.js';
-import { answer } from './ask.js';
+import { answer, metaAnswer } from './ask.js';
 
 /* 1. Ask */
 const TRY = ['How are we doing this month compared with last month?', 'Which ad has the lowest cost per lead this month?', 'What is the cost per conversion in Bangalore?', 'Which centre has the most visits this month?'];
@@ -91,14 +92,54 @@ export function Futwork({ data, r, centre }) {
 }
 
 /* 6. Meta ads */
-export function MetaAds({ data, r, centre }) {
-  const only = centre === 'Alwarpet' || centre === 'Thoraipakkam', c = only ? 'Chennai' : centre, a = metaFor(data, r.now, c), b = r.prev && metaFor(data, r.prev, c), [m, setM] = useState('cpl'), [by, setBy] = useState('ad');
-  const M = [['spend', 'Spend', fmt.inr, 'none', 'bar'], ['leads', 'Leads counted by Meta', fmt.num, 'up', 'bar'], ['cpl', 'Cost per lead (CPL)', fmt.inr, 'down', 'line']], s = M.find((x) => x[0] === m), rows = adRows(data, r.now, c), tot = meta(rows);
+const f2 = (n) => (n == null ? '–' : n.toFixed(2));
+const AM = [['spend', 'Spend', fmt.inr, 'none', 'bar', 'm'], ['leads', 'Leads counted by Meta', fmt.num, 'up', 'bar', 'm'], ['cpl', 'Cost per lead (CPL)', fmt.inr, 'down', 'line', 'm'], ['impr', 'Impressions', fmt.num, 'up', 'bar', 'a'], ['ctr', 'CTR (all clicks)', fmt.pct, 'up', 'line', 'a'], ['cpc', 'Cost per link click', fmt.inr, 'down', 'line', 'a'], ['cpm', 'CPM (per 1,000 views)', fmt.inr, 'down', 'line', 'a'], ['hook', 'Hook rate (3-second views)', fmt.pct, 'up', 'line', 'a'], ['freq', 'Daily frequency', f2, 'none', 'line', 'a']];
+const viewCity = (centre) => (centre === 'Alwarpet' || centre === 'Thoraipakkam' ? 'Chennai' : centre);
+const adTab = (x) => ({ sub: `${short(x.from)} to ${short(x.to)}, ${x.city}`, head: [{ campaign: 'Campaign', adset: 'Ad set', ad: 'Ad', placement: 'Placement', city: 'City', date: 'Day' }[x.by], 'Spend', 'Leads', 'CPL', 'CTR', 'CPM'], rows: [...x.rows, x.total].map((y) => [y.name, fmt.inr(y.spend), fmt.num(y.leads), fmt.inr(y.cpl), y.ctr_pct == null ? '–' : y.ctr_pct + '%', fmt.inr(y.cpm)]) });
+const MTRY = ['What is going wrong this week?', 'What should I change?', 'Which ads give the cheapest leads?', 'Which ads are wasting money?', 'How is CTR in Bangalore?'];
+function MetaChat({ data, city, t }) {
+  const [q, setQ] = useState(''), [busy, setBusy] = useState(false), [log, setLog] = useState([]);
+  const ask = async (x0) => {
+    const x = x0.trim(); if (!x || busy) return; setBusy(true); setQ('');
+    let a; try { a = await askMeta(x, data, city, log); } catch (e) { a = { ...metaAnswer(x, data, city, t), note: e?.code === 'rate_limited' ? 'The AI has reached a usage limit, so this is a simple lookup.' : 'The AI is not connected here, so this answer comes from the dashboard’s own checks.' }; }
+    setLog((l) => [{ q: x, a }, ...l]); setBusy(false);
+  };
+  return <section className="card mchat"><h2><Sparkles size={20} /> Meta ads assistant</h2><p className="hint">Ask about your ads, or what to fix. It reads the Meta Ads tab and the watch list.</p>
+    <form onSubmit={(e) => { e.preventDefault(); ask(q); }}><input aria-label="Ask about Meta ads" placeholder="Why did CPL go up in Chennai?" value={q} onChange={(e) => setQ(e.target.value)} /><button aria-label="Ask" disabled={busy}><ArrowUp size={20} /></button></form>
+    <div className="try">{MTRY.map((s) => <button key={s} disabled={busy} onClick={() => ask(s)}>{s}</button>)}</div>
+    <div aria-live="polite">{busy && <p className="hint">Looking at your ads…</p>}{log.map((x, i) => <div className="ans" key={log.length - i}><h3>{x.q}</h3>{x.a.text.split(/\n+/).map((p, k) => <p key={k}>{p}</p>)}{(x.a.tables || []).map(adTab).map((y, n) => <details key={n} className="used"><summary>Numbers used: {y.sub}</summary><div className="scroll"><table><thead><tr>{y.head.map((h, k) => <th key={k} className={k ? 'n' : ''}>{h}</th>)}</tr></thead><tbody>{y.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className={j ? 'n' : 'wide'}>{c}</td>)}</tr>)}</tbody></table></div></details>)}{x.a.note && <small>{x.a.note}</small>}</div>)}</div></section>;
+}
+function Watch({ data, city, t }) {
+  const list = watch(data, city, t), [all, setAll] = useState(false), shown = all ? list : list.slice(0, 6), bad = list.filter((x) => x.level !== 'good').length;
+  if (!list.length) return null;
+  const I = { bad: AlertTriangle, warn: Eye, good: ThumbsUp };
+  return <Card title="Watch list" sub={`${bad ? `${bad} to look at` : 'Nothing wrong'}, from ${list[0].win} against the 7 days before`}><ul className="watch">{shown.map((x) => { const Ic = I[x.level]; return <li key={x.id} className={'w-' + x.level}><Ic size={19} aria-hidden="true" /><div><b>{x.title}</b><span>{x.detail}</span><em>{x.tip}</em></div></li>; })}</ul>{list.length > 6 && <button className="more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button>}</Card>;
+}
+export function MetaAds({ data, r, centre, t }) {
+  const only = centre === 'Alwarpet' || centre === 'Thoraipakkam', c = viewCity(centre), city = c === 'All centres' ? null : c, [m, setM] = useState('cpl'), [by, setBy] = useState('ad');
+  const full = (p) => (p && covered(data, 'adsFull', p) ? ads(adRows(data, p, c)) : null), a = metaFor(data, r.now, c), b = r.prev && metaFor(data, r.prev, c), A = full(r.now), B = full(r.prev);
+  const s = AM.find((x) => x[0] === m), val = (x, src, p) => (x[5] === 'm' ? src?.[x[0]] : p?.[x[0]] ?? null), rows = adRows(data, r.now, c), tot = ads(rows), from = data.cover.adsFull?.from;
+  const cols = [{ k: 'name', t: { campaign: 'Campaign', adset: 'Ad set', ad: 'Ad', placement: 'Placement' }[by], wide: 1 }, { k: 'city', t: 'City' }, { k: 'spend', t: 'Spend', f: fmt.inr }, { k: 'leads', t: 'Leads', f: fmt.num }, { k: 'cpl', t: 'CPL', f: fmt.inr }, ...(A ? [{ k: 'impr', t: 'Impressions', f: fmt.num }, { k: 'ctr', t: 'CTR', f: fmt.pct }, { k: 'cpc', t: 'CPC', f: fmt.inr }, { k: 'cpm', t: 'CPM', f: fmt.inr }, { k: 'hook', t: 'Hook', f: fmt.pct }, { k: 'freq', t: 'Freq.', f: f2 }] : [])];
   return <>{only && <p className="note">Meta ads run for Chennai as a whole, so this shows Chennai, not {centre} alone.</p>}<Gaps data={data} r={r} need={['meta']} />
-    <div className="stats three pickable">{M.map(([k, n, f, g]) => <Stat key={k} label={n} v={a[k]} p={b?.[k]} f={f} good={g} on={m === k} onClick={() => setM(k)} />)}</div>
-    <p className="hint">CTR, CPM and CPC will appear once your Meta export includes impressions and clicks. Teacher hiring ads are left out.</p>
-    <Card title={s[1] + ' by ' + grain(r.now)} sub="Tap any number above to chart it"><Chart name={s[1]} f={s[2]} kind={s[4]} data={series(r.now, r.prev, (x) => metaFor(data, x, c)[m])} /></Card>
-    <Card title="Compare ads" sub={tot.leads !== a.leads && a.leads != null ? `The ad-by-ad sheet counts ${fmt.num(tot.leads)} leads for these dates, against ${fmt.num(a.leads)} in Meta Spends.` : null} right={<Seg label="Group by" value={by} set={setBy} opts={[['campaign', 'Campaign'], ['adset', 'Ad set'], ['ad', 'Ad']]} />}><Table start={['spend', -1]} rows={[...group(rows, by)].map(([name, x]) => ({ name, city: x[0].city, ...meta(x) }))} foot={{ name: 'Total', ...tot }} cols={[{ k: 'name', t: 'Name', wide: 1 }, { k: 'city', t: 'City' }, { k: 'spend', t: 'Spend', f: fmt.inr }, { k: 'leads', t: 'Leads', f: fmt.num }, { k: 'cpl', t: 'CPL', f: fmt.inr }]} /></Card></>;
+    <MetaChat data={data} city={city} t={t} />
+    <Watch data={data} city={city} t={t} />
+    <div className="stats three pickable">{AM.map((x) => <Stat key={x[0]} label={x[1]} v={val(x, a, A)} p={val(x, b, B)} f={x[2]} good={x[3]} on={m === x[0]} onClick={() => setM(x[0])} />)}</div>
+    <p className="hint">{A ? '' : from ? `Impressions, CTR, CPC, CPM and hook rate start on ${long(from)}. ` : 'Impressions, CTR, CPC and CPM appear once the Meta Ads tab is connected. '}Spend, leads and CPL come from Meta Spends. Teacher hiring ads are left out; they have their own page.</p>
+    <Card title={s[1] + ' by ' + grain(r.now)} sub="Tap any number above to chart it"><Chart name={s[1]} f={s[2]} kind={s[4]} data={series(r.now, r.prev, (x) => (s[5] === 'm' ? metaFor(data, x, c)[m] : full(x)?.[m] ?? null))} /></Card>
+    <Card title="Compare ads" sub={tot.leads !== a.leads && a.leads != null ? `The ad-by-ad tab counts ${fmt.num(tot.leads)} leads for these dates, against ${fmt.num(a.leads)} in Meta Spends.` : null} right={<Seg label="Group by" value={by} set={setBy} opts={[['campaign', 'Campaign'], ['adset', 'Ad set'], ['ad', 'Ad'], ...(A ? [['placement', 'Placement']] : [])]} />}><Table start={['spend', -1]} rows={[...group(rows, by)].map(([name, x]) => ({ name, city: new Set(x.map((y) => y.city)).size > 1 ? 'Both' : x[0].city, ...ads(x) }))} foot={{ name: 'Total', ...tot }} cols={cols} /></Card></>;
+}
+
+/* Teacher hiring: kept apart from every marketing number */
+export function Hiring({ data, r, centre }) {
+  const c = viewCity(centre), [by, setBy] = useState('adset'), [m, setM] = useState('leads'), ok = (p) => p && covered(data, 'hiring', p);
+  const get = (p) => (ok(p) ? ads(pick(data.hiring, p, c)) : null), a = get(r.now), b = get(r.prev), rows = ok(r.now) ? pick(data.hiring, r.now, c) : [];
+  const H = [['spend', 'Spend', fmt.inr, 'none', 'bar'], ['leads', 'Applications', fmt.num, 'up', 'bar'], ['cpl', 'Cost per application', fmt.inr, 'down', 'line'], ['impr', 'Impressions', fmt.num, 'up', 'bar'], ['ctr', 'CTR (all clicks)', fmt.pct, 'up', 'line'], ['cpm', 'CPM', fmt.inr, 'down', 'line']], s = H.find((x) => x[0] === m);
+  const role = (x) => x.adset.split('|')[0].trim() || 'Not given';
+  return <><p className="note">Teacher hiring ads are kept apart. None of this is in leads, spend or CPL anywhere else in the dashboard.</p>
+    {!data.cover.hiring ? <Empty>No hiring ads in the ad sheets yet.</Empty> : <>
+    <div className="stats three pickable">{H.map(([k, n, f, g]) => <Stat key={k} label={n} v={a?.[k] ?? null} p={b?.[k] ?? null} f={f} good={g} on={m === k} onClick={() => setM(k)} />)}</div>
+    <Card title={s[1] + ' by ' + grain(r.now)} sub="Tap any number above to chart it"><Chart name={s[1]} f={s[2]} kind={s[4]} data={series(r.now, r.prev, (x) => get(x)?.[m] ?? null)} /></Card>
+    <Card title="Roles and ads" right={<Seg label="Group by" value={by} set={setBy} opts={[['role', 'Role'], ['adset', 'Ad set'], ['ad', 'Ad']]} />}><Table start={['spend', -1]} rows={[...group(rows, by === 'role' ? role : by)].map(([name, x]) => ({ name, city: new Set(x.map((y) => y.city)).size > 1 ? 'Both' : x[0].city, ...ads(x) }))} foot={a && { name: 'Total', ...a }} cols={[{ k: 'name', t: { role: 'Role', adset: 'Ad set', ad: 'Ad' }[by], wide: 1 }, { k: 'city', t: 'City' }, { k: 'spend', t: 'Spend', f: fmt.inr }, { k: 'leads', t: 'Applications', f: fmt.num }, { k: 'cpl', t: 'Cost each', f: fmt.inr }, { k: 'impr', t: 'Impressions', f: fmt.num }, { k: 'ctr', t: 'CTR', f: fmt.pct }]} /></Card></>}</>;
 }
 
 /* Campaigns: what is live, how it is built, who it targets */
@@ -109,10 +150,10 @@ export function Campaigns({ data, r, centre, store }) {
   const saved = (l, c, a, d) => s.rows.find((x) => x.level === l && x.campaign === c && (l === 'campaign' || x.adset === a) && (l !== 'ad' || x.ad === d));
   const state = (rows, o) => { const on = rows.some((x) => x.date >= cut && x.spend > 0), end = rows.reduce((m, x) => (x.spend > 0 && x.date > m ? x.date : m), ''); return { status: o?.status && o.status !== 'Automatic' ? o.status : on ? 'Live' : rows.length ? 'Paused' : 'Planned', end }; };
   const perf = (rows) => meta(rows.filter((x) => x.date >= r.now.from && x.date <= r.now.to)), add2 = (names, extra) => [...new Set([...names, ...extra])];
-  const mine = s.rows.filter((x) => !city || !x.city || x.city === city);
+  const mine = s.rows.filter((x) => (!city || !x.city || x.city === city) && !/hiring/i.test(`${x.campaign} ${x.adset || ''}`));
   const tree = [...add2([...group(all.filter((x) => x.date >= from), 'campaign').keys()], mine.filter((x) => x.level === 'campaign' && x.platform !== 'Google').map((x) => x.campaign)).map((c) => ({ c, platform: 'Meta', rows: all.filter((x) => x.campaign === c) })), ...add2([...group(g.filter((x) => x.date >= from), 'campaign').keys()], mine.filter((x) => x.level === 'campaign' && x.platform === 'Google').map((x) => x.campaign)).map((c) => ({ c, platform: 'Google', rows: g.filter((x) => x.campaign === c) }))].map((x) => {
     const o = saved('campaign', x.c), names = add2([...group(x.platform === 'Meta' ? x.rows.filter((y) => y.date >= from) : [], 'adset').keys()], s.rows.filter((y) => y.level !== 'campaign' && y.campaign === x.c).map((y) => y.adset));
-    return { ...x, o, ...state(x.rows, o), city: o?.city || x.rows[0]?.city || '', hiring: x.rows[0]?.hiring, p: perf(x.rows), sets: names.map((n) => { const rows = x.rows.filter((y) => y.adset === n), so = saved('adset', x.c, n), ads = add2([...group(rows.filter((y) => y.date >= from), 'ad').keys()], s.rows.filter((y) => y.level === 'ad' && y.campaign === x.c && y.adset === n).map((y) => y.ad)); return { n, o: so, ...state(rows, so), p: perf(rows), ads: ads.map((q) => { const ar = rows.filter((y) => y.ad === q), ao = saved('ad', x.c, n, q); return { n: q, o: ao, ...state(ar, ao), p: perf(ar) }; }) }; }) };
+    return { ...x, o, ...state(x.rows, o), city: o?.city || x.rows[0]?.city || '', p: perf(x.rows), sets: names.map((n) => { const rows = x.rows.filter((y) => y.adset === n), so = saved('adset', x.c, n), ads = add2([...group(rows.filter((y) => y.date >= from), 'ad').keys()], s.rows.filter((y) => y.level === 'ad' && y.campaign === x.c && y.adset === n).map((y) => y.ad)); return { n, o: so, ...state(rows, so), p: perf(rows), ads: ads.map((q) => { const ar = rows.filter((y) => y.ad === q), ao = saved('ad', x.c, n, q); return { n: q, o: ao, ...state(ar, ao), p: perf(ar) }; }) }; }) };
   });
   const rank = { Live: 0, Planned: 1, Paused: 2 }, ord = (a, b) => rank[a.status] - rank[b.status] || (b.p.spend || 0) - (a.p.spend || 0), keep = (x) => v === 'All, last 30 days' || x.status === 'Live', live = tree.filter((x) => x.status === 'Live');
   const sets = live.flatMap((x) => x.sets.filter((y) => y.status === 'Live')), ads = sets.flatMap((x) => x.ads.filter((y) => y.status === 'Live')), week = all.filter((x) => x.date > add(last, -7) && x.date <= last);
@@ -122,7 +163,7 @@ export function Campaigns({ data, r, centre, store }) {
   return <><div className="stats four"><Stat hero label="Live campaigns" v={live.length} f={fmt.num} /><Stat label="Live ad sets" v={sets.length} f={fmt.num} /><Stat label="Live ads" v={ads.length} f={fmt.num} /><Stat label="Meta spend a day, last 7 days" v={sum(week, 'spend') / 7} f={fmt.inr} /></div>
     <div className="bar"><Seg label="Show" value={v} set={setV} opts={['Live now', 'All, last 30 days']} /><AddBtn onClick={() => open('campaign', null, { platform: 'Meta', city: city || 'Chennai' })}>Add campaign</AddBtn></div>
     <p className="hint">Live means it spent money on {short(cut)} or {short(last)}, the latest days in your sheet. You can set the status yourself with the pencil. Spend, leads and CPL are for {span(r.now)}.</p>
-    {shown.length ? shown.map((x) => <section className="card camp" key={x.platform + x.c}><header><div><h2>{x.c}</h2><p className="meta">{tag(x)}<span>{[x.platform, x.city, x.hiring && 'Teacher hiring', x.o?.objective, x.o?.budget && `${x.o.budget} a day`].filter(Boolean).join(', ')}</span></p>{x.o?.notes && <p>{x.o.notes}</p>}</div><div className="right">{nums(x.p, x.platform === 'Meta')}<button className="icon" aria-label={'Edit campaign ' + x.c} onClick={() => open('campaign', x.o, { campaign: x.c, platform: x.platform, city: x.city })}><Pencil size={17} /></button></div></header>
+    {shown.length ? shown.map((x) => <section className="card camp" key={x.platform + x.c}><header><div><h2>{x.c}</h2><p className="meta">{tag(x)}<span>{[x.platform, x.city, x.o?.objective, x.o?.budget && `${x.o.budget} a day`].filter(Boolean).join(', ')}</span></p>{x.o?.notes && <p>{x.o.notes}</p>}</div><div className="right">{nums(x.p, x.platform === 'Meta')}<button className="icon" aria-label={'Edit campaign ' + x.c} onClick={() => open('campaign', x.o, { campaign: x.c, platform: x.platform, city: x.city })}><Pencil size={17} /></button></div></header>
       {x.sets.filter(keep).sort(ord).map((y) => { const tg = TARGET.filter(([k]) => y.o?.[k] && !(k === 'gender' && y.o[k] === 'All' && !y.o.area && !y.o.ages)); return <div className="aset" key={y.n}><header><div><h3>{y.n}</h3><p className="meta">{tag(y)}</p></div><div className="right">{nums(y.p)}<button className="icon" aria-label={'Edit ad set ' + y.n} onClick={() => open('adset', y.o, { campaign: x.c, adset: y.n })}><Pencil size={17} /></button></div></header>
         {tg.length ? <dl className="target">{tg.map(([k, n]) => <div key={k}><dt>{n}</dt><dd>{y.o[k]}</dd></div>)}</dl> : <button className="ghost" onClick={() => open('adset', y.o, { campaign: x.c, adset: y.n })}><Plus size={16} /> Add targeting</button>}
         <ul>{y.ads.filter(keep).sort(ord).map((z) => <li key={z.n}><Pill>{z.status}</Pill><span>{/^https?:/.test(z.o?.link || '') ? <a href={z.o.link} target="_blank" rel="noreferrer">{z.n}</a> : z.n}</span>{nums(z.p)}<button className="icon" aria-label={'Edit ad ' + z.n} onClick={() => open('ad', z.o, { campaign: x.c, adset: y.n, ad: z.n })}><Pencil size={16} /></button></li>)}</ul><button className="more" onClick={() => open('ad', null, { campaign: x.c, adset: y.n })}>Add an ad</button></div>; })}
@@ -139,7 +180,7 @@ const Thumb = ({ video, tone }) => <div className={'thumb t-' + tone}>{video ? <
 export function ContentBank({ data, r, centre, store, t }) {
   const s = store('content'), [edit, setEdit] = useState(null), [st, setSt] = useState('Live'), [co, setCo] = useState('All courses'), [q, setQ] = useState('');
   const city = centre === 'Bangalore' ? 'Bangalore' : centre === 'All centres' ? null : 'Chennai', last = data.cover.ads?.to || t, ST = ['Live', 'Paused', 'Ready', 'In editing', 'Idea'];
-  const ran = [...group(data.ads.filter((x) => !x.hiring), 'ad')].map(([name, x]) => { const k = courseOf(name), o = s.rows.find((y) => y.name === name), now = x.filter((y) => y.date >= r.now.from && y.date <= r.now.to); return { name, city: [...new Set(x.map((y) => y.city))].join(' and '), course: k === 'Other' ? 'All courses' : k, format: /^video/i.test(name) ? 'Video' : 'Image', status: x.some((y) => y.date >= add(last, -1) && y.spend > 0) ? 'Live' : 'Paused', ...o, m: now.length ? meta(now) : null, ran: 1 }; });
+  const ran = [...group(data.ads, 'ad')].map(([name, x]) => { const k = courseOf(name), o = s.rows.find((y) => y.name === name), now = x.filter((y) => y.date >= r.now.from && y.date <= r.now.to); return { name, city: [...new Set(x.map((y) => y.city))].join(' and '), course: k === 'Other' ? 'All courses' : k, format: /^video/i.test(name) ? 'Video' : 'Image', status: x.some((y) => y.date >= add(last, -1) && y.spend > 0) ? 'Live' : 'Paused', ...o, m: now.length ? meta(now) : null, ran: 1 }; });
   const rows = [...ran, ...s.rows.filter((x) => !ran.some((y) => y.name === x.name))].filter((x) => (st === 'All' || x.status === st) && (co === 'All courses' || x.course === co) && (!city || (x.city || '').includes(city)) && x.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => (b.m?.leads || 0) - (a.m?.leads || 0));
   return <><div className="bar"><Seg label="Status" value={st} set={setSt} opts={['All', ...ST]} /><label className="sel"><span className="sr">Course</span><select id="course" value={co} onChange={(e) => setCo(e.target.value)}>{['All courses', ...COURSES].map((c) => <option key={c}>{c}</option>)}</select></label><SearchBox label="Search creatives" value={q} set={setQ} /><AddBtn onClick={() => setEdit({ name: '', course: COURSES[0], city: city || 'Chennai', format: 'Video', status: 'Idea', link: '', notes: '', added: t })}>Add creative</AddBtn></div>
     <p className="hint">Every ad in your Meta sheet is here, most leads first. Use the pencil to add a Drive link or correct the course.</p>
