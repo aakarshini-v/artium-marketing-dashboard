@@ -64,6 +64,8 @@ export function normalize(raw, { names = false, today } = {}) {
   }
   d.cover = {};
   for (const k of ['leads', 'meta', 'google', 'ads', 'visits', 'sales', 'appts']) { const x = d[k].map((r) => r.date).sort(); d.cover[k] = x.length ? { from: x[0], to: x.at(-1), rows: x.length } : null; }
+  // The sheets go back before 2025 and only rows from 2025 are sent, so January 2025 is complete.
+  for (const k of ['visits', 'sales']) if (d.cover[k] && d.cover[k].from.startsWith('2025-01')) d.cover[k].from = '2025-01-01';
   d.byCentre = {};
   for (const k of ['visits', 'sales', 'appts']) for (const c of C) d.byCentre[k + c] = d[k].filter((r) => r.centre === c).reduce((m, r) => (r.date > m ? r.date : m), '');
   d.visits.sort((a, b) => (a.date < b.date ? 1 : -1));

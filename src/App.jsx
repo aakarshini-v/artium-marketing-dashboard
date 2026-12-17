@@ -45,10 +45,17 @@ export default function App({ saved }) {
   const state = useRef(); state.current = { f, deck };
   useEffect(() => { window.claude?.hot?.snapshot?.(() => state.current); const h = () => { setPage(hash()); setMore(false); scrollTo(0, 0); }; addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); }, []);
   useEffect(() => {
-    let on = true, timer;
-    const load = async () => { try { const d = await loadData(); if (on) { setData(d); setFail(null); if (d.live) timer = setTimeout(load, 60000); } } catch (e) { if (on) { setFail(e.status || 1); if (e.status !== 401) timer = setTimeout(load, 60000); } } };
+    let on = true, timer, last = 0, busy = false;
+    // Live site: refresh every two minutes while the dashboard is on screen, and at once when you come back to it.
+    const load = async () => {
+      clearTimeout(timer); if (busy) return; busy = true; let again = false;
+      try { const d = await loadData(); if (on) { setData(d); setFail(null); last = Date.now(); again = !!d.live; } } catch (e) { if (on) { setFail(e.status || 1); again = e.status !== 401; } }
+      busy = false; if (on && again && !document.hidden) timer = setTimeout(load, 120000);
+    };
+    const seen = () => { if (document.hidden) clearTimeout(timer); else if (last && import.meta.env.MODE !== 'preview') { clearTimeout(timer); if (Date.now() - last > 60000) load(); else timer = setTimeout(load, 120000); } };
+    document.addEventListener('visibilitychange', seen);
     load(); openStore((k, rows) => on && setDb((d) => ({ ...d, [k]: rows })), (x) => on && setKeep(x)).then((x) => { if (on) api.current = x; else x?.close(); });
-    return () => { on = false; clearTimeout(timer); api.current?.close(); };
+    return () => { on = false; document.removeEventListener('visibilitychange', seen); clearTimeout(timer); api.current?.close(); };
   }, []);
   useEffect(() => { if (dark != null) document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [dark]);
   const [, title, , Page, scoped] = ALL.find((p) => p[0] === page);
@@ -63,7 +70,7 @@ export default function App({ saved }) {
   return <div className="app"><aside>{brand}{menu}</aside>
     <div className="mhead">{brand}<span>{title}</span></div>
     <main key={page} className={'pg-' + page}>
-      {data && <div className={'sample' + (data.live ? ' live' : '')}>{data.live ? 'Live from your Google Sheets' : `Your real numbers, copied from your sheets on ${short(data.asOf.slice(0, 10))} at ${clock(data.asOf)}. They do not update by themselves yet.`}</div>}
+      {data && <div className={'sample' + (data.live ? ' live' : '')}>{data.live ? `Live from your Google Sheets, updated at ${clock(data.asOf)}` : `Your real numbers, copied from your sheets on ${short(data.asOf.slice(0, 10))} at ${clock(data.asOf)}. They do not update by themselves yet.`}</div>}
       {fail && data && <p className="note">The sheets could not be reached just now. These are the last numbers, and the page keeps trying.</p>}
       {data && ['error', 'off'].includes(keep) && <p className="note">{keep === 'off' ? 'Saving is not available in this view, so anything you add will be lost when you close the page.' : 'Your last change was not saved. Check your connection and save it again.'}</p>}
       {page !== 'ask' && <div className="top"><h1>{title}</h1>{scoped && <div className="filters"><DateFilter f={f} set={setF} r={r} solo={page === 'change-history'} />{page !== 'change-history' && <label className="sel"><span className="sr">Centre</span><select id="centre" value={f.centre} onChange={(e) => setF({ ...f, centre: e.target.value })}>{VIEWS.map((v) => <option key={v}>{v}</option>)}</select></label>}</div>}</div>}
