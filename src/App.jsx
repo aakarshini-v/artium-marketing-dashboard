@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, Filter, MapPin, CalendarCheck, PhoneCall, Megaphone, Film, History, Images, LayoutGrid, CalendarDays, ListChecks, Database, Menu, Moon, Sun, GitCompareArrows, Presentation, Network, ChevronDown, Check, X } from 'lucide-react';
+import { Sparkles, Filter, MapPin, CalendarCheck, PhoneCall, Megaphone, Film, History, Images, LayoutGrid, CalendarDays, ListChecks, Database, Menu, GitCompareArrows, Presentation, Network, ChevronDown, Check, X } from 'lucide-react';
 import logo from './assets/logo.png';
 import { KINDS, loadData, openStore } from './store.js';
 import { PRESETS, resolve, span, monthStart, today, short } from './dates.js';
@@ -39,7 +39,7 @@ function Login() {
 export const CompareBtn = ({ f, set }) => <button className="cmp" aria-pressed={f.compare !== 'none'} onClick={() => set({ ...f, compare: f.compare === 'none' ? 'prev' : 'none' })}><GitCompareArrows size={18} />Compare{f.compare !== 'none' && <X size={16} aria-label="Turn off" />}</button>;
 
 export default function App({ saved }) {
-  const [page, setPage] = useState(hash), [more, setMore] = useState(false), [dark, setDark] = useState(null);
+  const [page, setPage] = useState(hash), [more, setMore] = useState(false);
   const t = today(), [data, setData] = useState(null), [fail, setFail] = useState(null), [keep, setKeep] = useState(''), [log, setLog] = useState([]), api = useRef();
   const [db, setDb] = useState(() => Object.fromEntries(KINDS.map((k) => [k, []])));
   const [f, setF] = useState(() => saved.f || { preset: 'month', compare: 'none', custom: { from: monthStart(t), to: t }, cmp: { from: monthStart(t), to: t }, centre: 'All centres' });
@@ -60,15 +60,12 @@ export default function App({ saved }) {
     load(); openStore((k, rows) => on && setDb((d) => ({ ...d, [k]: rows })), (x) => on && setKeep(x)).then((x) => { if (on) api.current = x; else x?.close(); });
     return () => { on = false; document.removeEventListener('visibilitychange', seen); clearTimeout(timer); api.current?.close(); };
   }, []);
-  useEffect(() => { if (dark != null) document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [dark]);
   const [, title, , Page, scoped] = ALL.find((p) => p[0] === page);
   const put = (k, fn) => setDb((d) => ({ ...d, [k]: fn(d[k]) })), bad = () => setKeep('error');
   const store = (k) => ({ rows: db[k],
     save: (v) => { const x = Object.fromEntries(Object.entries({ ...v, id: v.id || crypto.randomUUID() }).filter(([, y]) => y !== undefined)); put(k, (a) => (a.some((y) => y.id === x.id) ? a.map((y) => (y.id === x.id ? x : y)) : [...a, x])); api.current?.save(k, x).then(() => setKeep('ok'), bad); },
     remove: (id) => { put(k, (a) => a.filter((x) => x.id !== id)); api.current?.remove(k, id).catch(bad); } });
-  const isDark = dark ?? (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches);
-  const menu = <nav aria-label="Pages">{NAV.map(([g, items]) => <div key={g}>{g && <h3>{g}</h3>}{items.map(([k, n, I]) => <a key={k} href={'#' + k} aria-current={page === k ? 'page' : undefined}><I size={20} strokeWidth={1.8} />{n}</a>)}</div>)}
-    <button onClick={() => setDark(!isDark)}>{isDark ? <Sun size={20} strokeWidth={1.8} /> : <Moon size={20} strokeWidth={1.8} />}{isDark ? 'Light look' : 'Dark look'}</button></nav>;
+  const menu = <nav aria-label="Pages">{NAV.map(([g, items]) => <div key={g}>{g && <h3>{g}</h3>}{items.map(([k, n, I]) => <a key={k} href={'#' + k} aria-current={page === k ? 'page' : undefined}><I size={20} strokeWidth={1.8} />{n}</a>)}</div>)}</nav>;
   const brand = <a className="brand" href="#ask"><img src={logo} alt="" width="36" height="44" /><span>artium<br />academy</span></a>;
   return <div className="app"><aside>{brand}{menu}</aside>
     <div className="mhead">{brand}<span>{title}</span></div>
