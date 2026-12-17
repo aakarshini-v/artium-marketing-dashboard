@@ -69,18 +69,19 @@ export function cleanSlide(s) {
   o.metrics = [...new Set(s.metrics || [])].filter((m) => METRICS[m]?.by.includes(o.by)).slice(0, o.layout === 'chart' ? 1 : o.layout === 'stats' ? 4 : 7);
   if (!o.metrics.length || (o.layout === 'chart' && o.by === 'total')) return null;
   o.across = o.layout === 'table' && V.includes(o.by) && s.across === 'centre' && METRICS[o.metrics[0]].kind !== 'w' ? 'centre' : null;
-  o.compare = s.compare !== false;
+  if (typeof s.compare === 'boolean') o.compare = s.compare; // left out: follows the Compare button
   o.title = o.title || METRICS[o.metrics[0]].t + (o.by === 'total' ? '' : ' by ' + SPLITS[o.by].toLowerCase());
   return o;
 }
 // Turns a slide plan into finished text and numbers. The screen and the PowerPoint both draw from this.
 export function fill(s, d, f) {
-  const r = resolve({ ...f, ...(s.dates || {}) }), centre = s.centre || f.centre, where = centre === 'All centres' ? '' : centre, base = { title: s.title, notes: s.notes, kind: s.layout };
+  const ff = { ...f, ...(s.dates || {}) }; if (s.compare === true && ff.compare === 'none') ff.compare = 'prev';
+  const r = resolve(ff), centre = s.centre || f.centre, where = centre === 'All centres' ? '' : centre, base = { title: s.title, notes: s.notes, kind: s.layout };
   const sub = [where, span(r.now)].filter(Boolean).join(', ');
   if (s.layout === 'cover') return { ...base, title: s.title || 'Marketing update', sub };
   if (s.layout === 'text') return base;
   const exact = (n) => (n == null ? '–' : `₹${Math.round(n).toLocaleString('en-IN')}`); // tables show full rupees
-  const ms = s.metrics.map((id) => ({ id, ...METRICS[id], ...(s.layout === 'table' && METRICS[id].f === fmt.inr ? { f: exact } : {}) })), prev = s.compare ? r.prev : null, get = (id, p, it, c = centre) => cell(d, id, p, c, s.by, it);
+  const ms = s.metrics.map((id) => ({ id, ...METRICS[id], ...(s.layout === 'table' && METRICS[id].f === fmt.inr ? { f: exact } : {}) })), prev = s.compare === false ? null : r.prev, get = (id, p, it, c = centre) => cell(d, id, p, c, s.by, it);
   if (s.layout === 'stats') return { ...base, sub, stats: ms.map((m) => { const a = get(m.id, r.now, null), b = get(m.id, prev, null); return { label: m.t, v: m.f(a), was: prev ? `${change(a, b)}, from ${m.f(b)}` : '' }; }) };
   if (s.by === 'date') {
     const a = buckets(r.now), b = prev ? buckets(prev) : [];

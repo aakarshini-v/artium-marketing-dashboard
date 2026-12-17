@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUp, Plus, Pencil, ChevronLeft, ChevronRight, Play, Image as Img, ExternalLink, Check } from 'lucide-react';
 import { Bars, Card, Chart, Delta, Empty, Form, Pill, SearchBox, Seg, Stat, Table } from './ui.jsx';
-import { add, addMonths, dow, grain, long, monthEnd, monthName, monthStart, period, short, span, WD } from './dates.js';
+import { add, addMonths, dow, grain, long, monthEnd, monthName, monthStart, resolve, short, span, WD } from './dates.js';
 import { AGES, CENTRES, COURSES, adRows, bookings, counts, covered, div, fmt, funnel, futwork, group, meta, metaFor, pick, series, sum } from './metrics.js';
 import { askAI } from './ai.js';
 import { course as courseOf } from './normalize.js';
@@ -10,21 +10,21 @@ import { answer } from './ask.js';
 
 /* 1. Ask */
 const TRY = ['How are we doing this month compared with last month?', 'Which ad has the lowest cost per lead this month?', 'What is the cost per conversion in Bangalore?', 'Which centre has the most visits this month?'];
-export function Ask({ data, t, db, f, log, setLog }) {
+export function Ask({ data, t, db, f, log, setLog, compare }) {
   const [q, setQ] = useState(''), [busy, setBusy] = useState(false);
   const ask = async (s) => {
     const x = s.trim(); if (!x || busy) return; setBusy(true); setQ('');
-    let a; try { a = await askAI(x, data, f, log); } catch (e) { a = { ...answer(x, data), note: e?.code === 'rate_limited' ? 'The AI has reached a usage limit, so this is a simple lookup.' : 'The AI was not available, so this is a simple lookup.' }; if (a.rows) a.tables = [{ head: a.head, rows: a.rows }]; }
+    let a; try { a = await askAI(x, data, f, log); } catch (e) { a = { ...answer(x, data, f.compare !== 'none'), note: e?.code === 'rate_limited' ? 'The AI has reached a usage limit, so this is a simple lookup.' : 'The AI was not available, so this is a simple lookup.' }; if (a.rows) a.tables = [{ head: a.head, rows: a.rows }]; }
     setLog((l) => [{ q: x, a }, ...l]); setBusy(false);
   };
-  const { now, prev } = period('month'), a = funnel(data, now, 'All centres'), b = funnel(data, prev, 'All centres');
+  const { now, prev } = resolve({ ...f, preset: 'month' }, t), a = funnel(data, now, 'All centres'), b = funnel(data, prev, 'All centres');
   const left = db.todos.filter((x) => !x.done && x.date <= t).length, demos = bookings(data.appts.filter((x) => x.demo === t && x.status !== 'Rescheduled')).length, posts = db.posts.filter((x) => x.date === t).length;
   return <><section className="askbox"><h1>What would you like to know?</h1><p>Ask about any number in the dashboard, in your own words.</p>
     <form onSubmit={(e) => { e.preventDefault(); ask(q); }}><input id="question" aria-label="Your question" placeholder="Ask about leads, visits, spends…" value={q} onChange={(e) => setQ(e.target.value)} /><button aria-label="Ask" disabled={busy}><ArrowUp size={22} /></button></form>
     <div className="try">{TRY.map((s) => <button key={s} disabled={busy} onClick={() => ask(s)}>{s}</button>)}</div></section>
     <div aria-live="polite">{busy && <section className="card ans"><p>Looking at your numbers…</p></section>}{log.map((x, i) => <section className="card ans" key={log.length - i}><h2>{x.q}</h2>{x.a.text.split(/\n+/).map((p, k) => <p key={k}>{p}</p>)}{(x.a.tables || []).map((y, n) => <details key={n} className="used" open={!!x.a.note}><summary>Numbers used{y.sub ? `: ${y.sub}` : ''}</summary><div className="scroll"><table><thead><tr>{y.head.map((h, k) => <th key={k} className={k ? 'n' : ''}>{h}</th>)}</tr></thead><tbody>{y.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className={j ? 'n' : 'wide'}>{c}</td>)}</tr>)}</tbody></table></div></details>)}<small>{[x.a.note, x.a.foot].filter(Boolean).join(' ')}</small></section>)}</div>
-    <div className="sec"><h2>This month so far</h2><p>{span(now)}, compared with {span(prev)}</p></div>
-    <div className="stats three"><Stat label="Ad spend" v={a.spend} p={b.spend} f={fmt.inr} good="none" /><Stat label="Leads from Meta and Google" v={a.leads} p={b.leads} f={fmt.num} good="up" /><Stat label="Centre visits" v={a.visits} p={b.visits} f={fmt.num} good="up" /><Stat label="Conversions" v={a.sold} p={b.sold} f={fmt.num} good="up" /><Stat label="Collections" v={a.amount} p={b.amount} f={fmt.inr} good="up" /><Stat hero label="Cost per centre visit" v={a.cpv} p={b.cpv} f={fmt.inr} good="down" /></div>
+    <div className="sec"><div><h2>This month so far</h2><p>{span(now)}{prev ? `, compared with ${span(prev)}` : ''}</p></div>{compare}</div>
+    <div className="stats three"><Stat label="Ad spend" v={a.spend} p={b?.spend} f={fmt.inr} good="none" /><Stat label="Leads from Meta and Google" v={a.leads} p={b?.leads} f={fmt.num} good="up" /><Stat label="Centre visits" v={a.visits} p={b?.visits} f={fmt.num} good="up" /><Stat label="Conversions" v={a.sold} p={b?.sold} f={fmt.num} good="up" /><Stat label="Collections" v={a.amount} p={b?.amount} f={fmt.inr} good="up" /><Stat hero label="Cost per centre visit" v={a.cpv} p={b?.cpv} f={fmt.inr} good="down" /></div>
     <div className="today"><a href="#to-do"><b>{left}</b>tasks to finish today</a><a href="#appointments"><b>{demos}</b>appointments today</a><a href="#social-planner"><b>{posts}</b>{posts === 1 ? 'post' : 'posts'} planned today</a></div></>;
 }
 
@@ -56,7 +56,7 @@ export function Funnel({ data, r, centre }) {
 /* 3. Visits */
 export function Visits({ data, r, centre }) {
   const v = pick(data.visits, r.now, centre), p = covered(data, 'visits', r.prev) && pick(data.visits, r.prev, centre), [q, setQ] = useState('');
-  const n = (a, k, x) => (a ? a.filter((y) => y[k] === x).length : null), dm = (a) => a && div(n(a, 'demo', true), a.filter((y) => y.demo != null).length), named = v.some((x) => x.name);
+  const n = (a, k, x) => (a ? a.filter((y) => y[k] === x).length : null), dm = (a) => (a ? div(n(a, 'demo', true), a.filter((y) => y.demo != null).length) : null), named = v.some((x) => x.name);
   const rows = v.filter((x) => ((x.name || '') + x.course + x.centre + x.source + x.kind).toLowerCase().includes(q.toLowerCase())).map((x, i) => ({ ...x, id: i }));
   return <><div className="stats four"><Stat hero label="Centre visits" v={v.length} p={p?.length} f={fmt.num} good="up" /><Stat label="Paid visits" v={n(v, 'kind', 'Paid')} p={n(p, 'kind', 'Paid')} f={fmt.num} good="up" /><Stat label="Organic visits" v={n(v, 'kind', 'Organic')} p={n(p, 'kind', 'Organic')} f={fmt.num} good="up" /><Stat label="Took a demo" v={dm(v)} p={dm(p)} f={fmt.pct} good="up" /></div>
     <Card title={'Visits by ' + grain(r.now)}><Chart name="Centre visits" f={fmt.num} data={series(r.now, r.prev, (x) => pick(data.visits, x, centre).length)} /></Card>

@@ -7,7 +7,7 @@ const SCHEMA = () => `You plan PowerPoint decks for the marketing lead of Artium
 Reply with JSON only:
 {"message": string, "dates": DATES or null, "centre": CENTRE or null, "slides": [SLIDE]}
 
-SLIDE = {"layout": "cover"|"stats"|"table"|"chart"|"text", "title": string, "by": SPLIT, "metrics": [METRIC], "across": "centre" or null, "compare": boolean, "dates": DATES or null, "centre": CENTRE or null, "notes": [string]}
+SLIDE = {"layout": "cover"|"stats"|"table"|"chart"|"text", "title": string, "by": SPLIT, "metrics": [METRIC], "across": "centre" or null, "compare": true or false, "dates": DATES or null, "centre": CENTRE or null, "notes": [string]}
 DATES = {"preset": ${PRESETS.map((p) => `"${p[0]}"`).filter((p) => p !== '"custom"').join('|')}} or {"from":"YYYY-MM-DD","to":"YYYY-MM-DD"}; optionally "compare": "prev"|"year"|"none", or "compareFrom" and "compareTo" dates.
 CENTRE = ${VIEWS.map((v) => `"${v}"`).join('|')}
 METRIC ids, with the SPLITs each allows:
@@ -17,6 +17,7 @@ Layouts: cover = title slide. stats = up to 4 big numbers, by "total". table = u
 
 Rules:
 - Use the deck-level "dates" and "centre" when she names them. Set them on one slide only if that slide differs. If she names no dates, use null.
+- Set "compare" to true only on slides where she asks to compare periods or see a change; otherwise false. Never add a comparison she did not ask for.
 - Prefer tables and charts. One idea per slide. Keep to what she asked; for a broad request choose 5 to 8 slides.
 - Start a new deck with a cover.
 - Titles are short, plain and in sentence case, say what the slide shows, and hold no figures or conclusions.
@@ -41,10 +42,10 @@ export async function askAI(question, d, f, history, signal) {
   if (!ai) throw { code: 'not_granted' };
   const t = today(), used = [];
   const slide = { type: 'object', properties: { metrics: { type: 'array', items: { type: 'string', enum: Object.keys(METRICS) } }, by: { type: 'string', enum: Object.keys(SPLITS) }, centre: { type: 'string', enum: VIEWS }, across: { type: 'string', enum: ['centre'] }, compare: { type: 'boolean' }, dates: { type: 'object', properties: { preset: { type: 'string', enum: PRESETS.map((p) => p[0]).filter((p) => p !== 'custom') }, from: { type: 'string' }, to: { type: 'string' }, compare: { type: 'string', enum: ['prev', 'year', 'none'] }, compareFrom: { type: 'string' }, compareTo: { type: 'string' } } } }, required: ['metrics', 'by', 'dates'] };
-  const tools = [{ name: 'get_numbers', description: 'Look up dashboard numbers. Up to 7 metrics with one split. A dash means the sheet does not cover it.', inputSchema: slide, execute(input) {
+  const tools = [{ name: 'get_numbers', description: 'Look up dashboard numbers. Up to 7 metrics with one split. Set compare to true only if the question asks for a comparison, a change or a trend. A dash means the sheet does not cover it.', inputSchema: slide, execute(input) {
     const s = cleanSlide({ ...input, layout: 'table', title: 'Numbers used' });
     if (!s) return { error: 'That metric cannot be split that way. Allowed splits: ' + (input.metrics || []).map((m) => `${m}: ${METRICS[m]?.by.join(', ')}`).join('; ') };
-    const x = fill({ ...s, centre: s.centre || 'All centres' }, d, { ...f, preset: 'month', compare: 'prev' }); used.push(x);
+    const x = fill({ ...s, centre: s.centre || 'All centres' }, d, { ...f, preset: 'month', compare: 'none' }); used.push(x);
     return { period: x.sub, columns: x.head, rows: x.rows, total: x.foot || null, note: x.more || '' };
   } }];
   const c = d.cover, sys = `You answer questions for the marketing lead of Artium, a music academy with centres at Alwarpet and Thoraipakkam (both Chennai) and Bangalore. Look up every figure with get_numbers and never state a number you did not look up. You may work out simple sums and ratios from looked-up figures.
@@ -53,7 +54,7 @@ ${Object.entries(METRICS).map(([k, m]) => `${k} (${m.t}): ${m.by.join(', ')}`).j
 Meaning: leads = people from Meta and Google in the CRM, each phone once. all_leads = every source. meta_leads = leads counted by Meta itself. Conversions and collections = the Fresh Sales tabs (all fresh admissions, total receipts). Costs divide total Meta and Google spend by the count. Chennai's ad spend covers both Chennai centres, so costs exist by city only. Futwork show-up matches phone numbers to the visit sheets.
 Sheets cover: leads ${c.leads?.from} to ${c.leads?.to}; Meta spend ${c.meta?.from} to ${c.meta?.to}; Google spend ${c.google?.from} to ${c.google?.to}; ads ${c.ads?.from} to ${c.ads?.to}; visits ${c.visits?.from} to ${c.visits?.to}; conversions ${c.sales?.from} to ${c.sales?.to}; Futwork bookings ${c.appts?.from} to ${c.appts?.to}. There is no CTR, CPM, CPC, renewals or call data.
 Today is ${WD[dow(t)]} ${t}. If no dates are named, use this month.
-Answer in one to four short plain sentences, the direct answer first, with the dates it covers. No markdown, no headings. Say when something is missing or the sample is too small to judge. For "why" questions, say what moved and that the numbers show what changed, not the cause.`;
+Answer in one to four short plain sentences, the direct answer first, with the dates it covers. No markdown, no headings. Say when something is missing or the sample is too small to judge. Compare with another period only if the question asks for it. For "why" questions, say what moved and that the numbers show what changed, not the cause.`;
   const msgs = [{ role: 'user', content: sys + '\n\nReply "Ready".' }, { role: 'assistant', content: 'Ready' }, ...history.slice(0, 4).reverse().flatMap((h) => (h.a?.text ? [{ role: 'user', content: h.q }, { role: 'assistant', content: h.a.text }] : [])), { role: 'user', content: question }];
   const out = await ai(msgs, { tools, signal });
   return { text: out.text.trim(), tables: used.slice(-2) };
