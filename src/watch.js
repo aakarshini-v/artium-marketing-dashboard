@@ -12,8 +12,8 @@ export function watch(d, city, today) {
   const rows = d.ads.filter((x) => x.full && (!city || x.city === city)), wk = (a, b) => rows.filter((x) => x.date >= a && x.date <= b);
   const now = wk(add(last, -6), last), before = wk(add(last, -13), add(last, -7)), win = `${short(add(last, -6))} to ${short(last)}`;
   const say = (level, title, detail, tip, about = '') => out.push({ level, title, detail, tip, about });
-  if (today && last < add(today, -1)) say('warn', 'The Meta Ads tab is behind', `Its latest day is ${short(last)}.`, 'Paste the newest export into the Meta Ads tab so these checks stay current.');
-  if (!now.length) return out;
+  if (today && last < add(today, -3)) say('warn', 'The Meta Ads tab is behind', `Its latest day is ${short(last)}.`, 'Paste the newest export into the Meta Ads tab so these checks stay current.');
+  if (!now.length) return out.map((x, i) => ({ ...x, id: i, win: `the week to ${short(last)}` }));
 
   for (const c of city ? [city] : ['Chennai', 'Bangalore']) {
     const a = ads(now.filter((x) => x.city === c)), b = ads(before.filter((x) => x.city === c));

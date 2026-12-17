@@ -52,7 +52,7 @@ export function metaAnswer(q, d, city0, t) {
   const tab = (by, extra) => adTable(d, { from: p.from, to: p.to, city, by, ...extra }), al = watch(d, city, t);
   if (/wrong|problem|issue|alert|worr|fix|bad|concern|monitor/.test(s)) {
     const x = al.filter((a) => a.level !== 'good');
-    return { text: x.length ? `${x.length} ${x.length === 1 ? 'thing needs' : 'things need'} a look, for ${al[0].win}:\n` + x.slice(0, 6).map((a) => `${a.title}. ${a.detail} ${a.tip}`).join('\n') : `Nothing looks wrong for ${al[0]?.win || 'the latest week'}.` };
+    return { text: x.length ? `${x.length} ${x.length === 1 ? 'thing needs' : 'things need'} a look, for ${x[0].win}:\n` + x.slice(0, 6).map((a) => `${a.title}. ${a.detail} ${a.tip}`).join('\n') : `Nothing looks wrong for ${al[0]?.win || 'the latest week'}.` };
   }
   if (/suggest|improve|should|recommend|advice|tip|next|scale/.test(s)) {
     const x = [...al.filter((a) => a.level !== 'good').slice(0, 4), ...al.filter((a) => a.level === 'good').slice(0, 2)];
