@@ -1,0 +1,71 @@
+// Turns the raw Google Sheet tabs into the dashboard's rows. Used for both the live connection and the preview copy.
+// Columns are found by their heading, so moving a column in a sheet does not break anything.
+const key = (x) => String(x ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const p2 = (n) => String(n).padStart(2, '0');
+export function iso(x) { // sheets hold dates as real dates, 14/10/2026 (day first) or "17 Oct 2026 at 02:00 PM"
+  const s = String(x ?? '').trim(); let m;
+  if ((m = s.match(/^(20\d\d)-(\d\d)-(\d\d)/))) return `${m[1]}-${m[2]}-${m[3]}`;
+  if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(20\d\d)/))) return +m[2] <= 12 ? `${m[3]}-${p2(m[2])}-${p2(m[1])}` : null;
+  if ((m = s.match(/^(\d{1,2}) ([A-Za-z]{3})\w* (20\d\d)/)) && MON[m[2].toLowerCase()]) return `${m[3]}-${p2(MON[m[2].toLowerCase()])}-${p2(m[1])}`;
+  return null;
+}
+const num = (x) => { const n = typeof x === 'number' ? x : parseFloat(String(x ?? '').replace(/[₹, ]/g, '')); return Number.isFinite(n) ? n : 0; };
+const phone = (x) => { const d = String(x ?? '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+function table(rows, dateCol, cols) {
+  const at = (rows || []).slice(0, 6).findIndex((r) => r.some((c) => key(c) === key(dateCol)));
+  if (at < 0) return { rows: [], missing: [dateCol] };
+  const head = rows[at].map(key), ix = {}, missing = [];
+  for (const [k, names] of Object.entries(cols)) { const i = [].concat(names).map((n) => head.indexOf(key(n))).find((j) => j >= 0); if (i == null) missing.push([].concat(names)[0]); ix[k] = i; }
+  const di = head.indexOf(key(dateCol)), out = [];
+  for (const r of rows.slice(at + 1)) { const date = iso(r[di]); if (!date) continue; const o = { date }; for (const k in ix) o[k] = ix[k] == null ? '' : r[ix[k]] ?? ''; out.push(o); }
+  return { rows: out, missing };
+}
+const COURSE = [[/hindustani/, 'Hindustani Classical'], [/carnatic/, 'Carnatic Classical'], [/western/, 'Western Vocals'], [/tamil/, 'Tamil Film Music'], [/hindi\b|hindi_|bollywood/, 'Hindi Film Music'], [/telugu/, 'Telugu Film Music'], [/kannada/, 'Kannada Film Music'], [/guitar/, 'Guitar'], [/keyboard|piano/, 'Keyboard']];
+export function course(x) { const s = key(x); if (!s) return 'Not filled'; const m = COURSE.filter(([r]) => r.test(s)); return m.length > 1 ? 'Several courses' : m[0]?.[1] || 'Other'; }
+const age = (x) => ({ '7 to 12': '6 to 12', '23 to 30': '22 to 30', '14 to 21': '13 to 21', '1 to 5': '0 to 5' })[key(x)] || String(x || '').trim() || 'Not filled';
+const leadCentre = (x) => (/borewell|whitefield|bangalore/i.test(x) ? 'Bangalore' : /omr|thorai/i.test(x) ? 'Thoraipakkam' : /chennai|alwarpet/i.test(x) ? 'Alwarpet' : 'Not filled');
+const cityOf = (c) => (c === 'Bangalore' ? 'Bangalore' : c === 'Not filled' ? '' : 'Chennai');
+function leadChannel(x) { const s = key(x); if (!s) return 'Not tagged'; if (/^(meta|fb-post-new|ig|fb|instagram|facebook)$/.test(s)) return 'Meta'; if (/^(google|gmb|youtube)$/.test(s)) return 'Google'; if (/justdial|just dial/.test(s)) return 'Justdial'; if (/walk/.test(s)) return 'Walk-in'; if (/webflow|bookfreetrial/.test(s)) return 'Website'; return 'Other'; }
+const visitChannel = (x) => (/meta|insta|facebook/i.test(x) ? 'Meta' : /google|youtube/i.test(x) ? 'Google' : 'Other');
+const src = (x) => { const s = String(x || '').trim(); return !s || /^\d/.test(s) ? 'Not filled' : s === 'webflow' ? 'Website' : s; };
+const cityFromName = (s) => (/bangalore|whitefield|bengaluru/i.test(s) ? 'Bangalore' : 'Chennai');
+
+export function normalize(raw, { names = false, today } = {}) {
+  const ids = new Map(), pid = (x) => { const p = phone(x); if (!p) return null; if (!ids.has(p)) ids.set(p, ids.size + 1); return ids.get(p); };
+  const d = { leads: [], meta: [], google: [], ads: [], visits: [], sales: [], appts: [], problems: [] };
+  const get = (k, dateCol, cols) => { const t = table(raw[k], dateCol, cols); if (t.missing.length) d.problems.push(`${k}: ${t.missing.join(', ')}`); return t.rows; };
+  for (const x of get('leads', 'Date Fxed', { p: 'Phone', c: 'Course', s: 'UTM Source', o: 'Offline Center: Offline Center Name' })) { const centre = leadCentre(x.o); d.leads.push({ date: x.date, pid: pid(x.p), centre, city: cityOf(centre), channel: leadChannel(x.s), course: course(x.c) }); }
+  for (const x of get('meta', 'Day', { n: 'Campaign Name', a: 'Amount Spent', l: 'Leads', c: 'Centre' })) if (!/hiring/i.test(x.n)) d.meta.push({ date: x.date, campaign: x.n, city: /bang/i.test(x.c) ? 'Bangalore' : x.c ? 'Chennai' : cityFromName(x.n), spend: num(x.a), leads: num(x.l) });
+  for (const x of get('google', 'Day', { n: 'Campaign Name', a: 'Cost (Spend)', c: 'Centre' })) d.google.push({ date: x.date, campaign: x.n, city: /bang/i.test(x.c) ? 'Bangalore' : x.c ? 'Chennai' : cityFromName(x.n), spend: num(x.a) });
+  for (const x of get('ads', 'Day', { n: 'Campaign Name', s: 'Ad Set Name', ad: 'Ad Name', a: 'Amount Spent', l: 'Results' })) { const hiring = /hiring/i.test(x.n); d.ads.push({ date: x.date, campaign: x.n, adset: x.s, ad: x.ad, city: cityFromName(hiring ? x.s : x.n), hiring, spend: num(x.a), leads: num(x.l) }); }
+  const C = ['Alwarpet', 'Thoraipakkam', 'Bangalore'];
+  for (const centre of C) {
+    const city = cityOf(centre);
+    for (const x of get('visits' + centre, 'Date of Visit', { n: "Visitor's Name", p: 'Mobile Number', a: 'Age-group', c: 'Course', l: 'Lead Source', t: 'Visit Type', s: 'Discovery Source', dm: 'Demo Taken' })) {
+      const l = key(x.l), v = { date: x.date, pid: pid(x.p), centre, city, course: course(x.c), age: age(x.a), source: src(x.s), channel: visitChannel(x.s), kind: l === 'paid' ? 'Paid' : l ? 'Organic' : 'Not filled', type: String(x.t || '').trim() || 'Not filled', demo: x.dm ? /^yes/i.test(x.dm) : null };
+      if (names) v.name = String(x.n || '').trim(); d.visits.push(v);
+    }
+    for (const x of get('sales' + centre, 'Date of Admission', { p: 'Mobile Number', c: 'Course Name', a: 'Age-Group', r: 'Total Receipts', t: 'Type of Sale' })) d.sales.push({ date: x.date, pid: pid(x.p), centre, city, course: course(x.c), age: age(x.a), amount: num(x.r), type: x.t || 'Not filled' });
+    for (const x of get('appt' + centre, 'entrydate', { n: 'lead_name', p: 'Mobile', w: 'Demo Visit Date and Time', e: 'Demo Date' })) { const a = { date: x.date, pid: pid(x.p), centre, city, demo: iso(x.w) || iso(x.e), time: String(x.w).match(/\d{1,2}:\d\d ?[AP]M/i)?.[0] || '' }; if (names) a.name = String(x.n || '').trim(); d.appts.push(a); }
+  }
+  // Follow one person across the sheets by phone number.
+  const by = (rows) => { const m = new Map(); for (const r of rows) if (r.pid) (m.get(r.pid) || m.set(r.pid, []).get(r.pid)).push(r); for (const a of m.values()) a.sort((x, y) => (x.date < y.date ? -1 : 1)); return m; };
+  const V = by(d.visits), L = by(d.leads), A = by(d.appts);
+  for (const a of A.values()) a.forEach((x, i) => {
+    const next = a[i + 1]?.date, came = (V.get(x.pid) || []).find((v) => v.date >= x.date && (!next || v.date < next || next === x.date));
+    x.course = came?.course || L.get(x.pid)?.at(-1)?.course || 'Not filled';
+    x.status = came ? 'Visited' : next ? 'Rescheduled' : x.demo && x.demo >= today ? 'Upcoming' : 'Did not come';
+  });
+  for (const x of d.appts) if (!x.status) { x.course = 'Not filled'; x.status = x.demo >= today ? 'Upcoming' : 'Did not come'; }
+  for (const s of d.sales) { // which channel brought the student: their visit first, then their lead
+    const v = (V.get(s.pid) || []).filter((x) => x.date <= s.date).at(-1), l = (L.get(s.pid) || []).filter((x) => x.date <= s.date).at(-1);
+    s.channel = v && v.channel !== 'Other' ? v.channel : l && (l.channel === 'Meta' || l.channel === 'Google') ? l.channel : v || l ? 'Other' : 'Not matched';
+  }
+  d.cover = {};
+  for (const k of ['leads', 'meta', 'google', 'ads', 'visits', 'sales', 'appts']) { const x = d[k].map((r) => r.date).sort(); d.cover[k] = x.length ? { from: x[0], to: x.at(-1), rows: x.length } : null; }
+  d.byCentre = {};
+  for (const k of ['visits', 'sales', 'appts']) for (const c of C) d.byCentre[k + c] = d[k].filter((r) => r.centre === c).reduce((m, r) => (r.date > m ? r.date : m), '');
+  d.visits.sort((a, b) => (a.date < b.date ? 1 : -1));
+  return d;
+}

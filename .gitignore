@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-preview
+src/snapshot.json
+src/snap.mjs
+.env*
+.vercel
+google-script
