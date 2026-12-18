@@ -55,16 +55,32 @@ export const fmt = {
   pct: (n) => (n == null ? '–' : `${(n * 100).toFixed(n && n < 0.1 ? 1 : 0)}%`),
 };
 
-// Futwork call log, lead by lead: how often called, how often rescheduled, and whether the visit sheet shows them at a centre.
-const visitMap = new WeakMap();
+// Futwork call log: every row is one call (a lead appears again each time they are called back).
+// Booking = the first call that ends "Demo Visit Booked" or "Rescheduled". Attempts = calls up to and including it.
+// Came = the phone number is in a centre visit sheet on or after the booking. Course: Leads Master first, then the visit sheet.
+const cache = new WeakMap();
+const prep = (d) => {
+  if (cache.has(d)) return cache.get(d);
+  const by = (rows) => { const m = new Map(); for (const x of rows) if (x.pid) (m.get(x.pid) || m.set(x.pid, []).get(x.pid)).push(x); for (const a of m.values()) a.sort((p, q) => (p.date < q.date ? -1 : 1)); return m; };
+  const o = { calls: by(d.calls), visits: by(d.visits), leads: by(d.leads) }; cache.set(d, o); return o;
+};
+const dd = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+export function lead(d, pid, today) {
+  const P = prep(d), all = P.calls.get(pid) || [], i = all.findIndex((y) => /demo visit (booked|rescheduled)/i.test(y.outcome)), bk = i >= 0 ? all[i] : null;
+  const demo = all.filter((y) => /demo visit (booked|rescheduled)/i.test(y.outcome)).reduce((m, y) => (y.demo > m ? y.demo : m), ''), v = bk ? (P.visits.get(pid) || []).find((y) => y.date >= bk.date) : null;
+  const lc = (P.leads.get(pid) || []).filter((y) => y.course !== 'Not filled').at(-1)?.course, course = lc || v?.course || (P.visits.get(pid) || []).at(-1)?.course || 'Not filled';
+  return { pid, name: all.find((y) => y.name)?.name || '', centre: all[0]?.centre && all[0].centre !== 'Not known' ? all[0].centre : v?.centre || 'Not known', course, calls: all.length, first: all[0]?.date || '', booked: bk?.date || '', attempts: i >= 0 ? i + 1 : null, resched: all.filter((y) => /rescheduled/i.test(y.outcome)).length, demo, came: v?.date || '', toBook: bk ? dd(all[0].date, bk.date) : null, toVisit: v ? dd(bk.date, v.date) : null, status: !bk ? 'Not booked' : v ? 'Visited' : demo && demo >= today ? 'Upcoming' : 'Did not come' };
+}
+const avg = (rows, k) => { const x = rows.map((y) => y[k]).filter((y) => y != null); return x.length ? x.reduce((a, b) => a + b, 0) / x.length : null; };
+export function callStats(list) {
+  const due = list.filter((x) => x.status !== 'Upcoming'), came = list.filter((x) => x.status === 'Visited');
+  return { booked: list.length, attempts: avg(list, 'attempts'), toBook: avg(list, 'toBook'), resched: sum(list, 'resched'), due: due.length, visited: came.length, showRate: div(came.length, due.length), toVisit: avg(came, 'toVisit') };
+}
+// Leads booked in the period (by the date of their first booking), plus everyone called in it.
 export function calls(d, r, v, today) {
   if (!r || !covered(d, 'calls', r)) return null;
-  if (!visitMap.has(d)) { const m = new Map(); for (const x of d.visits) if (x.pid) (m.get(x.pid) || m.set(x.pid, []).get(x.pid)).push(x.date); visitMap.set(d, m); }
-  const V = visitMap.get(d), leads = [...group(pick(d.calls, r, v), 'pid')].map(([pid, x]) => {
-    x.sort((a, b) => (a.date < b.date ? -1 : 1));
-    const b = x.filter((y) => /demo visit (booked|rescheduled)/i.test(y.outcome)), first = b[0]?.date, demo = b.reduce((m, y) => (y.demo > m ? y.demo : m), ''), came = first ? (V.get(pid) || []).filter((y) => y >= first).sort()[0] : null;
-    return { pid, name: x.find((y) => y.name)?.name || '', centre: x[0].centre, calls: x.length, resched: x.filter((y) => /rescheduled/i.test(y.outcome)).length, booked: !!first, demo, came: came || '', status: !first ? 'Not booked' : came ? 'Visited' : demo && demo >= today ? 'Upcoming' : 'Did not come' };
-  });
-  const bk = leads.filter((x) => x.booked), due = bk.filter((x) => x.status !== 'Upcoming'), came = bk.filter((x) => x.status === 'Visited').length, n = sum(leads, 'calls');
-  return { leads, called: leads.length, calls: n, perLead: div(n, leads.length), booked: bk.length, resched: sum(leads, 'resched'), reschedLeads: leads.filter((x) => x.resched).length, due: due.length, visited: came, showRate: div(came, due.length) };
+  const inR = (x) => x >= r.from && x <= r.to, called = new Set(pick(d.calls, r).map((x) => x.pid));
+  const leads = [...called].map((p) => lead(d, p, today)).filter((x) => v === 'All centres' || x.centre === v || (v === 'Chennai' && x.centre !== 'Bangalore'));
+  const booked = leads.filter((x) => x.booked && inR(x.booked)), n = pick(d.calls, r).filter((x) => leads.length && called.has(x.pid)).length;
+  return { leads, bookedList: booked, called: leads.length, calls: n, perLead: div(n, leads.length), ...callStats(booked) };
 }
