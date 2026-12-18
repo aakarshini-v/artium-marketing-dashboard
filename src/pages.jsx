@@ -144,16 +144,19 @@ export function MetaAds({ data, r, centre, t }) {
 }
 
 /* Teacher hiring: kept apart from every marketing number */
+const HC = [[/carnatic/i, 'Carnatic'], [/hindustani/i, 'Hindustani'], [/western/i, 'Western Vocals'], [/tamil/i, 'Tamil film'], [/hindi/i, 'Hindi film'], [/guitar/i, 'Guitar'], [/piano|keyboard/i, 'Piano / Keyboard'], [/violin/i, 'Violin'], [/drum/i, 'Drums'], [/ukulele/i, 'Ukulele']];
 export function Hiring({ data, r, centre }) {
-  const c = viewCity(centre), [by, setBy] = useState('adset'), [m, setM] = useState('leads'), ok = (p) => p && covered(data, 'hiring', p);
+  const c = viewCity(centre), [by, setBy] = useState('course'), [m, setM] = useState('leads'), ok = (p) => p && covered(data, 'hiring', p);
   const get = (p) => (ok(p) ? ads(pick(data.hiring, p, c)) : null), a = get(r.now), b = get(r.prev), rows = ok(r.now) ? pick(data.hiring, r.now, c) : [];
   const H = [['spend', 'Spend', fmt.inr, 'none', 'bar'], ['leads', 'Applications', fmt.num, 'up', 'bar'], ['cpl', 'Cost per application', fmt.inr, 'down', 'line'], ['impr', 'Impressions', fmt.num, 'up', 'bar'], ['ctr', 'CTR (all clicks)', fmt.pct, 'up', 'line'], ['cpm', 'CPM', fmt.inr, 'down', 'line']], s = H.find((x) => x[0] === m);
-  const role = (x) => x.adset.split('|')[0].trim() || 'Not given';
+  const one = (t) => HC.filter(([re]) => re.test(t)).map(([, n]) => n).join(' and ');
+  const subj = (x) => one(x.ad) || one(x.adset) || 'Not given', cc = (x) => `${subj(x)}, ${x.city}`;
   return <><p className="note">Teacher hiring ads are kept apart. None of this is in leads, spend or CPL anywhere else in the dashboard.</p>
     {!data.cover.hiring ? <Empty>No hiring ads in the ad sheets yet.</Empty> : <>
     <div className="stats three pickable">{H.map(([k, n, f, g]) => <Stat key={k} label={n} v={a?.[k] ?? null} p={b?.[k] ?? null} f={f} good={g} on={m === k} onClick={() => setM(k)} />)}</div>
     <Card title={s[1] + ' by ' + grain(r.now)} sub="Tap any number above to chart it"><Chart name={s[1]} f={s[2]} kind={s[4]} data={series(r.now, r.prev, (x) => get(x)?.[m] ?? null)} /></Card>
-    <Card title="Roles and ads" right={<Seg label="Group by" value={by} set={setBy} opts={[['role', 'Role'], ['adset', 'Ad set'], ['ad', 'Ad']]} />}><Table start={['spend', -1]} rows={[...group(rows, by === 'role' ? role : by)].map(([name, x]) => ({ name, city: new Set(x.map((y) => y.city)).size > 1 ? 'Both' : x[0].city, ...ads(x) }))} foot={a && { name: 'Total', ...a }} cols={[{ k: 'name', t: { role: 'Role', adset: 'Ad set', ad: 'Ad' }[by], wide: 1 }, { k: 'city', t: 'City' }, { k: 'spend', t: 'Spend', f: fmt.inr }, { k: 'leads', t: 'Applications', f: fmt.num }, { k: 'cpl', t: 'Cost each', f: fmt.inr }, { k: 'impr', t: 'Impressions', f: fmt.num }, { k: 'ctr', t: 'CTR', f: fmt.pct }]} /></Card></>}</>;
+    <Card title="Applications by course" sub="Course is read from the ad name"><Bars rows={[...group(rows.filter((x) => x.leads), subj)].map(([name, x]) => ({ name, v: sum(x, 'leads') })).sort((p, q) => q.v - p.v)} f={fmt.num} total={a?.leads || 0} /></Card>
+    <Card title="Courses and ads" right={<Seg label="Group by" value={by} set={setBy} opts={[['course', 'Course'], ['cc', 'Course and city'], ['adset', 'Ad set'], ['ad', 'Ad']]} />}><Table start={['spend', -1]} rows={[...group(rows, by === 'course' ? subj : by === 'cc' ? cc : by)].map(([name, x]) => ({ name, city: new Set(x.map((y) => y.city)).size > 1 ? 'Both' : x[0].city, ...ads(x) }))} foot={a && { name: 'Total', ...a }} cols={[{ k: 'name', t: { course: 'Course', cc: 'Course and city', adset: 'Ad set', ad: 'Ad' }[by], wide: 1 }, { k: 'city', t: 'City' }, { k: 'spend', t: 'Spend', f: fmt.inr }, { k: 'leads', t: 'Applications', f: fmt.num }, { k: 'cpl', t: 'Cost each', f: fmt.inr }, { k: 'impr', t: 'Impressions', f: fmt.num }, { k: 'ctr', t: 'CTR', f: fmt.pct }]} /></Card></>}</>;
 }
 
 /* Campaigns: what is live, how it is built, who it targets */
