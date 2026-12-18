@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, Eye, ThumbsUp, Sparkles, ArrowUp, Plus, Pencil, ChevronLeft, ChevronRight, Play, Image as Img, ExternalLink, Check } from 'lucide-react';
 import { Bars, Card, Chart, Delta, Empty, Form, Pill, SearchBox, Seg, Stat, Table } from './ui.jsx';
 import { add, addMonths, dow, grain, long, monthEnd, monthName, monthStart, resolve, short, span, WD } from './dates.js';
-import { AGES, CENTRES, COURSES, adRows, ads, bookings, counts, covered, div, fmt, funnel, futwork, group, meta, metaFor, pick, series, sum } from './metrics.js';
+import { AGES, CENTRES, COURSES, adRows, ads, calls, bookings, counts, covered, div, fmt, funnel, futwork, group, meta, metaFor, pick, series, sum } from './metrics.js';
 import { askAI, askMeta } from './ai.js';
 import { watch } from './watch.js';
 import { course as courseOf } from './normalize.js';
@@ -80,7 +80,23 @@ export function Appointments({ data, r, centre, t }) {
 const mins = (x) => { const m = String(x).match(/(\d+):(\d+) ?([AP])/i); return m ? (+m[1] % 12) * 60 + +m[2] + (/p/i.test(m[3]) ? 720 : 0) : 9999; };
 
 /* 5. Futwork */
-export function Futwork({ data, r, centre }) {
+const BUCK = (n, cuts) => cuts.find(([t]) => n <= t)?.[1] || cuts.at(-1)[1];
+function Calls({ data, r, centre, t }) {
+  const a = calls(data, r.now, centre, t), b = calls(data, r.prev, centre, t), [q, setQ] = useState(''), [st, setSt] = useState('Booked');
+  if (!data.cover.calls) return <Card title="Calls, reschedules and visits"><Empty>The Futwork call log is not connected yet.</Empty></Card>;
+  if (!a) return <Card title="Calls, reschedules and visits"><Empty>The call log covers {long(data.cover.calls.from)} to {long(data.cover.calls.to)}. Pick dates inside that.</Empty></Card>;
+  const split = (fn, order) => order.map((k) => { const x = a.leads.filter((y) => fn(y) === k), bk = x.filter((y) => y.booked), due = bk.filter((y) => y.status !== 'Upcoming'), came = bk.filter((y) => y.status === 'Visited').length; return { name: k, leads: x.length, booked: bk.length, due: due.length, came, show: div(came, due.length) }; }).filter((x) => x.leads);
+  const byR = split((x) => BUCK(x.resched, [[0, 'Never rescheduled'], [1, 'Rescheduled once'], [2, 'Rescheduled twice'], [1e9, '3 times or more']]), ['Never rescheduled', 'Rescheduled once', 'Rescheduled twice', '3 times or more']).filter((x) => x.booked);
+  const byC = split((x) => BUCK(x.calls, [[1, '1 call'], [2, '2 calls'], [4, '3 to 4 calls'], [7, '5 to 7 calls'], [1e9, '8 calls or more']]), ['1 call', '2 calls', '3 to 4 calls', '5 to 7 calls', '8 calls or more']);
+  const cols = [{ k: 'name', t: '', wide: 1 }, { k: 'leads', t: 'Leads', f: fmt.num }, { k: 'booked', t: 'Booked', f: fmt.num }, { k: 'due', t: 'Visit date passed', f: fmt.num }, { k: 'came', t: 'Came', f: fmt.num }, { k: 'show', t: 'Show-up', f: fmt.pct }];
+  const list = a.leads.filter((x) => (st === 'All called' || (st === 'Booked' ? x.booked : x.status === st)) && (!q || x.name.toLowerCase().includes(q.toLowerCase())));
+  return <><div className="sec"><div><h2>Calls, reschedules and visits</h2><p>From the Futwork call log, by call date. A visit counts when the phone number is in a centre visit sheet on or after the first booking.</p></div></div>
+    <div className="stats three"><Stat label="Leads called" v={a.called} p={b?.called} f={fmt.num} good="none" /><Stat label="Calls made" v={a.calls} p={b?.calls} f={fmt.num} good="none" /><Stat label="Calls per lead" v={a.perLead} p={b?.perLead} f={f2} good="none" /><Stat label="Leads booked" v={a.booked} p={b?.booked} f={fmt.num} good="up" /><Stat label="Times rescheduled" v={a.resched} p={b?.resched} f={fmt.num} good="down" note={`${fmt.num(a.reschedLeads)} leads`} /><Stat hero label="Came to the centre" v={a.visited} p={b?.visited} f={fmt.num} good="up" note={a.showRate != null ? `${fmt.pct(a.showRate)} of those whose date passed` : ''} /></div>
+    <Card title="Does rescheduling hurt visits?" sub="Booked leads, by how often their demo was moved"><Table rows={byR} cols={cols.filter((c) => c.k !== 'leads')} /></Card>
+    <Card title="Calls it took" sub="Every lead called in these dates, by how many times they were called"><Table rows={byC} cols={cols} /></Card>
+    <Card title="Lead by lead" right={<Seg label="Show" value={st} set={setSt} opts={['Booked', 'Visited', 'Did not come', 'Upcoming', 'All called']} />}><SearchBox value={q} set={setQ} label="Search a name" /><Table start={['calls', -1]} rows={list.map((x) => ({ ...x, id: x.pid }))} cols={[{ k: 'name', t: 'Name', wide: 1 }, { k: 'centre', t: 'Centre' }, { k: 'calls', t: 'Calls', f: fmt.num }, { k: 'resched', t: 'Rescheduled', f: fmt.num }, { k: 'demo', t: 'Demo date', r: (x) => (x.demo ? short(x.demo) : '–') }, { k: 'status', t: 'Visit', r: (x) => <><Pill>{x.status}</Pill>{x.came && <small className="hint"> {short(x.came)}</small>}</> }]} /></Card></>;
+}
+export function Futwork({ data, r, centre, t }) {
   const a = futwork(data, r.now, centre), b = futwork(data, r.prev, centre), [m, setM] = useState('booked');
   const steps = [['All leads', a.shared, b.shared, ''], ['People booked', a.booked, b.booked, a.bookRate != null ? `${fmt.pct(a.bookRate)} of leads` : ''], ['Visit date passed', a.due, b.due, ''], ['Came to the centre', a.visited, b.visited, a.showRate != null ? `${fmt.pct(a.showRate)} of those due` : '']], top = Math.max(a.shared || 0, a.booked || 0, 1);
   const M = { booked: ['People booked', fmt.num, 'bar'], visited: ['Came to the centre', fmt.num, 'bar'], showRate: ['Show-up rate', fmt.pct, 'line'], bookRate: ['Booking rate', fmt.pct, 'line'] }, came = bookings(pick(data.appts, r.now, centre)).filter((x) => x.status === 'Visited');
@@ -88,7 +104,8 @@ export function Futwork({ data, r, centre }) {
     <Card title="From lead to visit, through Futwork" sub="Some people booked now became leads before these dates, so the booking rate is a guide."><ol className="funnel f4">{steps.map(([n, v, p, text]) => <li key={n}><span>{n}</span><b>{fmt.num(v)}</b><div><i style={{ width: `${Math.min(100, ((v || 0) / top) * 100)}%` }} /></div><small>{p != null && v != null && <Delta now={v} prev={p} />} {text}</small></li>)}</ol></Card>
     <Card title={M[m][0] + ' by ' + grain(r.now)} sub="By booking date" right={<Seg label="Choose the number to chart" value={m} set={setM} opts={Object.entries(M).map(([k, v]) => [k, v[0]])} />}><Chart name={M[m][0]} f={M[m][1]} kind={M[m][2]} data={series(r.now, r.prev, (x) => futwork(data, x, centre)[m])} /></Card>
     <Card title="By centre"><Table cols={[{ k: 'name', t: 'Centre' }, { k: 'shared', t: 'All leads', f: fmt.num }, { k: 'booked', t: 'People booked', f: fmt.num }, { k: 'bookRate', t: 'Booking rate', f: fmt.pct }, { k: 'due', t: 'Visit date passed', f: fmt.num }, { k: 'visited', t: 'Came', f: fmt.num }, { k: 'showRate', t: 'Show-up rate', f: fmt.pct }]} rows={CENTRES.map((c) => ({ name: c, ...futwork(data, r.now, c) }))} foot={{ name: 'All centres', ...futwork(data, r.now, 'All centres') }} /></Card>
-    <Card title="Course, for those who came"><Bars rows={counts(came, 'course')} f={fmt.num} total={came.length} /></Card></>;
+    <Card title="Course, for those who came"><Bars rows={counts(came, 'course')} f={fmt.num} total={came.length} /></Card>
+    <Calls data={data} r={r} centre={centre} t={t} /></>;
 }
 
 /* 6. Meta ads */
@@ -255,9 +272,9 @@ export function Todo({ store, db, t }) {
 }
 
 /* Data sources */
-const SRC = [['Leads', 'Marketing Metrics For Dashboard', 'Leads Master', 'leads'], ['Meta spend', 'Marketing Metrics For Dashboard', 'Meta Spends', 'meta'], ['Google spend', 'Marketing Metrics For Dashboard', 'Google Spends', 'google'], ['Ad-by-ad Meta', 'Offline Marketing all in one', 'Meta Offline', 'ads'],
+const SRC = [['Leads', 'Marketing Metrics For Dashboard', 'Leads Master', 'leads'], ['Meta spend', 'Marketing Metrics For Dashboard', 'Meta Spends', 'meta'], ['Google spend', 'Marketing Metrics For Dashboard', 'Google Spends', 'google'], ['Ad-by-ad Meta', 'Offline Marketing all in one', 'Meta Offline', 'ads'], ['Meta ads, full daily', 'Marketing Metrics For Dashboard', 'Meta Ads', 'adsFull'], ['Futwork calls', 'Client Copy - Artium Tamil', 'Sheet1', 'calls'],
   ...[['Alwarpet', 'Alwarpet Receipts Records', 'Centre Visit Entries', 'ALW App - Futwork'], ['Thoraipakkam', 'OMR Receipts Records', 'Centre Visit Entries', 'THO App - Futwork'], ['Bangalore', 'BLR- Borewell Road Receipts Records', 'Centre Visits', 'BLR App - Futwork']].flatMap(([c, f, v, w]) => [[`Visits, ${c}`, f, v, 'visits', c], [`Conversions, ${c}`, f, 'Fresh Sales', 'sales', c], [`Appointments, ${c}`, 'Marketing Metrics For Dashboard', w, 'appts', c]])];
 const RULES = [['Leads', 'Meta and Google leads in Leads Master. Each phone number counts once in a period. FB-POST-NEW and ig count as Meta, GMB and YouTube as Google.'], ['Leads counted by Meta', 'The Leads column in Meta Spends. Used only on the Meta ads page.'], ['Conversions and collections', 'Every row in Fresh Sales by date of admission, cross-sales included. The amount is Total Receipts.'], ['Cost per visit', 'Meta and Google spend, divided by all centre visits. Cost per paid visit uses only visits marked Paid.'], ['Organic visits', 'Organic, Inbound Inquiry and Events. Blank lead sources show as not filled.'], ['Show-up', 'A booked person whose phone number is in the visit sheet on or after the booking date.']];
-export const Sources = ({ data }) => <><Card title="Connected sheets" sub="The last date with an entry in each tab"><Table rows={SRC.map(([n, f, tab, k, c], id) => ({ id, n, f, tab, rows: c ? data[k].filter((x) => x.centre === c).length : data[k].length, to: c ? data.byCentre[k + c] : data.cover[k]?.to || '' }))} cols={[{ k: 'n', t: 'Data' }, { k: 'f', t: 'Google Sheet' }, { k: 'tab', t: 'Tab' }, { k: 'rows', t: 'Rows used', f: fmt.num }, { k: 'to', t: 'Filled up to', r: (x) => (x.to ? short(x.to) : '–') }]} /></Card>
+export const Sources = ({ data }) => <><Card title="Connected sheets" sub="The last date with an entry in each tab"><Table rows={SRC.map(([n, f, tab, k, c], id) => ({ id, n, f, tab, rows: c ? data[k].filter((x) => x.centre === c).length : data.cover[k]?.rows ?? 0, to: c ? data.byCentre[k + c] : data.cover[k]?.to || '' }))} cols={[{ k: 'n', t: 'Data' }, { k: 'f', t: 'Google Sheet' }, { k: 'tab', t: 'Tab' }, { k: 'rows', t: 'Rows used', f: fmt.num }, { k: 'to', t: 'Filled up to', r: (x) => (x.to ? short(x.to) : '–') }]} /></Card>
   {data.problems?.length > 0 && <p className="note">Some columns were not found: {data.problems.join('; ')}</p>}
   <Card title="How the numbers are counted"><div className="src">{RULES.map(([a, b]) => <div key={a}><h3>{a}</h3><p>{b}</p></div>)}</div></Card></>;

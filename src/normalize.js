@@ -33,7 +33,7 @@ const cityFromName = (s) => (/bangalore|whitefield|bengaluru/i.test(s) ? 'Bangal
 
 export function normalize(raw, { names = false, today } = {}) {
   const ids = new Map(), pid = (x) => { const p = phone(x); if (!p) return null; if (!ids.has(p)) ids.set(p, ids.size + 1); return ids.get(p); };
-  const d = { leads: [], meta: [], google: [], ads: [], visits: [], sales: [], appts: [], problems: [] };
+  const d = { leads: [], meta: [], google: [], ads: [], visits: [], sales: [], appts: [], calls: [], problems: [] };
   const get = (k, dateCol, cols) => { const t = table(raw[k], dateCol, cols); if (t.missing.length) d.problems.push(`${k}: ${t.missing.join(', ')}`); return t.rows; };
   for (const x of get('leads', 'Date Fxed', { p: 'Phone', c: 'Course', s: 'UTM Source', o: 'Offline Center: Offline Center Name' })) { const centre = leadCentre(x.o); d.leads.push({ date: x.date, pid: pid(x.p), centre, city: cityOf(centre), channel: leadChannel(x.s), course: course(x.c) }); }
   for (const x of get('meta', 'Day', { n: 'Campaign Name', a: 'Amount Spent', l: 'Leads', c: 'Centre' })) if (!/hiring/i.test(x.n)) d.meta.push({ date: x.date, campaign: x.n, city: /bang/i.test(x.c) ? 'Bangalore' : x.c ? 'Chennai' : cityFromName(x.n), spend: num(x.a), leads: num(x.l) });
@@ -56,6 +56,12 @@ export function normalize(raw, { names = false, today } = {}) {
     for (const x of get('sales' + centre, 'Date of Admission', { p: 'Mobile Number', c: 'Course Name', a: 'Age-Group', r: 'Total Receipts', t: 'Type of Sale' })) d.sales.push({ date: x.date, pid: pid(x.p), centre, city, course: course(x.c), age: age(x.a), amount: num(x.r), type: x.t || 'Not filled' });
     for (const x of get('appt' + centre, 'entrydate', { n: 'lead_name', p: 'Mobile', w: 'Demo Visit Date and Time', e: 'Demo Date' })) { const a = { date: x.date, pid: pid(x.p), centre, city, demo: iso(x.w) || iso(x.e), time: String(x.w).match(/\d{1,2}:\d\d ?[AP]M/i)?.[0] || '' }; if (names) a.name = String(x.n || '').trim(); d.appts.push(a); }
   }
+  // Futwork call log: one row per call. Only the number of calls, reschedules and the demo date are used.
+  for (const x of raw.calls ? get('calls', 'entrydate', { p: 'Mobile', n: 'lead_name', o: 'outcome', c: 'Center Name', w: 'Demo Visit Date and Time', e: 'Demo Date' }) : []) {
+    const p = pid(x.p); if (!p) continue;
+    const o = { date: x.date, pid: p, at: leadCentre(x.c), outcome: String(x.o || '').trim() || 'Not filled', demo: iso(x.w) || iso(x.e) || '' }; if (names) o.name = String(x.n || '').trim(); d.calls.push(o);
+  }
+  { const m = new Map(); for (const x of [...d.calls].sort((a, b) => (a.date < b.date ? -1 : 1))) if (x.at !== 'Not filled') m.set(x.pid, x.at); for (const x of d.calls) { x.centre = m.get(x.pid) || 'Not known'; x.city = cityOf(m.get(x.pid) || 'Not filled'); delete x.at; } }
   // Follow one person across the sheets by phone number.
   const by = (rows) => { const m = new Map(); for (const r of rows) if (r.pid) (m.get(r.pid) || m.set(r.pid, []).get(r.pid)).push(r); for (const a of m.values()) a.sort((x, y) => (x.date < y.date ? -1 : 1)); return m; };
   const V = by(d.visits), L = by(d.leads), A = by(d.appts);
@@ -70,7 +76,7 @@ export function normalize(raw, { names = false, today } = {}) {
     s.channel = v && v.channel !== 'Other' ? v.channel : l && (l.channel === 'Meta' || l.channel === 'Google') ? l.channel : v || l ? 'Other' : 'Not matched';
   }
   d.cover = {};
-  for (const k of ['leads', 'meta', 'google', 'ads', 'hiring', 'visits', 'sales', 'appts']) { const x = d[k].map((r) => r.date).sort(); d.cover[k] = x.length ? { from: x[0], to: x.at(-1), rows: x.length } : null; }
+  for (const k of ['leads', 'meta', 'google', 'ads', 'hiring', 'visits', 'sales', 'appts', 'calls']) { const x = d[k].map((r) => r.date).sort(); d.cover[k] = x.length ? { from: x[0], to: x.at(-1), rows: x.length } : null; }
   { const x = d.ads.filter((r) => r.full).map((r) => r.date).sort(); d.cover.adsFull = x.length ? { from: x[0], to: x.at(-1), rows: x.length } : null; }
   // The sheets go back before 2025 and only rows from 2025 are sent, so January 2025 is complete.
   for (const k of ['visits', 'sales']) if (d.cover[k] && d.cover[k].from.startsWith('2025-01')) d.cover[k].from = '2025-01-01';

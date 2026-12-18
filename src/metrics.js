@@ -54,3 +54,17 @@ export const fmt = {
   inr: (n) => (n == null ? '–' : n >= 1e7 ? `₹${(n / 1e7).toFixed(2)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)}L` : `₹${rupee(n)}`),
   pct: (n) => (n == null ? '–' : `${(n * 100).toFixed(n && n < 0.1 ? 1 : 0)}%`),
 };
+
+// Futwork call log, lead by lead: how often called, how often rescheduled, and whether the visit sheet shows them at a centre.
+const visitMap = new WeakMap();
+export function calls(d, r, v, today) {
+  if (!r || !covered(d, 'calls', r)) return null;
+  if (!visitMap.has(d)) { const m = new Map(); for (const x of d.visits) if (x.pid) (m.get(x.pid) || m.set(x.pid, []).get(x.pid)).push(x.date); visitMap.set(d, m); }
+  const V = visitMap.get(d), leads = [...group(pick(d.calls, r, v), 'pid')].map(([pid, x]) => {
+    x.sort((a, b) => (a.date < b.date ? -1 : 1));
+    const b = x.filter((y) => /demo visit (booked|rescheduled)/i.test(y.outcome)), first = b[0]?.date, demo = b.reduce((m, y) => (y.demo > m ? y.demo : m), ''), came = first ? (V.get(pid) || []).filter((y) => y >= first).sort()[0] : null;
+    return { pid, name: x.find((y) => y.name)?.name || '', centre: x[0].centre, calls: x.length, resched: x.filter((y) => /rescheduled/i.test(y.outcome)).length, booked: !!first, demo, came: came || '', status: !first ? 'Not booked' : came ? 'Visited' : demo && demo >= today ? 'Upcoming' : 'Did not come' };
+  });
+  const bk = leads.filter((x) => x.booked), due = bk.filter((x) => x.status !== 'Upcoming'), came = bk.filter((x) => x.status === 'Visited').length, n = sum(leads, 'calls');
+  return { leads, called: leads.length, calls: n, perLead: div(n, leads.length), booked: bk.length, resched: sum(leads, 'resched'), reschedLeads: leads.filter((x) => x.resched).length, due: due.length, visited: came, showRate: div(came, due.length) };
+}
