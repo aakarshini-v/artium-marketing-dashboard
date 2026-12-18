@@ -86,6 +86,20 @@ function StackBars({ days, rows, centres, m, f }) {
   const s = days.map((d) => { const parts = centres.map((c) => ({ c, v: fsum(rows.filter((y) => y.date === d && y.centre === c))[m] })); return { d, parts, t: parts.reduce((a, p) => a + p.v, 0) }; }), max = Math.max(1, ...s.map((x) => x.t));
   return <div className="sbars" role="img" aria-label={`Daily ${m} by centre`}>{s.map((x) => <div key={x.d} className="sbar" title={`${short(x.d)}: ${f(x.t)}${centres.length > 1 ? ' (' + x.parts.filter((p) => p.v).map((p) => `${p.c} ${f(p.v)}`).join(', ') + ')' : ''}`}><span className="sv">{x.t ? (m === 'amount' ? Math.round(x.t / 1000) + 'k' : x.t) : ''}</span><div className="stk" style={{ height: `${(x.t / max) * 100}%` }}>{x.parts.filter((p) => p.v).map((p) => <i key={p.c} style={{ flex: p.v, background: FC[p.c] }} />)}</div><span className="sl">{x.d.slice(8)}</span></div>)}</div>;
 }
+export function FutworkNames({ data, r, centre }) {
+  const [tab, setTab] = useState(CENTRES.includes(centre) ? centre : 'All centres'), [st, setSt] = useState('All'), [q, setQ] = useState('');
+  if (!data.cover.futVisits) return <Empty>The Futwork tab of the Offline Daily Tracker is not connected yet.</Empty>;
+  const ok = (p) => p && covered(data, 'futVisits', p), scope = (p) => (ok(p) ? data.futVisits.filter((x) => x.date >= p.from && x.date <= p.to && (tab === 'All centres' || x.centre === tab)) : null);
+  const now = scope(r.now), was = r.prev ? scope(r.prev) : null;
+  if (!now) return <Empty>The Futwork tab covers {long(data.cover.futVisits.from)} to {long(data.cover.futVisits.to)}. Pick dates inside that.</Empty>;
+  const A = fsum(now), B = was && fsum(was), found = now.filter((x) => x.found).length;
+  const list = now.filter((x) => (st === 'All' || (st === 'Converted' ? x.sold : st === 'Not converted' ? !x.sold : !x.found)) && (!q || (x.name || '').toLowerCase().includes(q.toLowerCase())));
+  return <><p className="note">Every visit in the Futwork tab of the Offline Daily Tracker, matched by phone number to the centre visit sheet (visit date, age, course) and to Fresh Sales (conversion).</p>
+    <div className="ftabs" role="tablist">{['All centres', ...CENTRES].map((x) => <button key={x} role="tab" aria-selected={tab === x} onClick={() => setTab(x)}>{x}</button>)}</div>
+    <div className="stats four"><Stat label="Futwork visits" v={A.visits} p={B?.visits} f={fmt.num} good="up" note={`${found} found in the visit sheet`} /><Stat label="Converted" v={A.sold} p={B?.sold} f={fmt.num} good="up" /><Stat label="Conversion rate" v={A.rate} p={B?.rate} f={fmt.pct} good="up" /><Stat label="Collections" v={A.amount} p={B?.amount} f={fmt.inr} good="up" /></div>
+    <Card title={`Names (${list.length})`} right={<Seg label="Show" value={st} set={setSt} opts={['All', 'Converted', 'Not converted', 'Not in visit sheet']} />}><SearchBox value={q} set={setQ} label="Search a name" />
+      <Table rows={list.map((x, i) => ({ ...x, id: i }))} start={['date', -1]} cols={[{ k: 'date', t: 'Futwork date', r: (x) => short(x.date) }, { k: 'name', t: 'Name', wide: 1 }, { k: 'centre', t: 'Centre' }, { k: 'seen', t: 'Visit date', r: (x) => (x.found ? short(x.seen) : 'Not in visit sheet') }, { k: 'age', t: 'Age' }, { k: 'course', t: 'Course' }, { k: 'demo', t: 'Demo taken', r: (x) => (x.demo == null ? '–' : x.demo ? 'Yes' : 'No') }, { k: 'sold', t: 'Converted', r: (x) => <Pill>{x.sold ? 'Converted' : 'Not yet'}</Pill> }, { k: 'soldOn', t: 'Admission date', r: (x) => (x.soldOn ? short(x.soldOn) : '–') }, { k: 'soldCourse', t: 'Course bought' }, { k: 'amount', t: 'Amount', f: (v) => (v ? fmt.inr(v) : '–') }]} /></Card></>;
+}
 function FutVisits({ data, r, centre }) {
   const [tab, setTab] = useState(CENTRES.includes(centre) ? centre : 'Master'), [m, setM] = useState('visits'), [q, setQ] = useState('');
   if (!data.cover.futVisits) return null;
