@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, Filter, MapPin, CalendarCheck, PhoneCall, Megaphone, Film, History, Images, LayoutGrid, CalendarDays, ListChecks, Database, Menu, GitCompareArrows, Presentation, Network, UserPlus, ChevronDown, Check, X } from 'lucide-react';
+import { Sparkles, Filter, MapPin, CalendarCheck, PhoneCall, Megaphone, Film, History, Images, LayoutGrid, CalendarDays, ListChecks, Database, Menu, GitCompareArrows, Network, UserPlus, ChevronDown, Check, X } from 'lucide-react';
 import logo from './assets/logo.png';
 import { KINDS, loadData, openStore } from './store.js';
 import { PRESETS, resolve, span, monthStart, today, short } from './dates.js';
 import { VIEWS } from './metrics.js';
 import * as P from './pages.jsx';
-import { DeckMaker } from './Deck.jsx';
 
 const NAV = [
-  ['', [['ask', 'Ask AI', Sparkles, P.Ask], ['deck-maker', 'Deck maker', Presentation, DeckMaker, 1]]],
+  ['', [['ask', 'Ask AI', Sparkles, P.Ask]]],
   ['Performance', [['funnel', 'Full funnel', Filter, P.Funnel, 1], ['visits', 'Centre visits', MapPin, P.Visits, 1], ['appointments', 'Appointments', CalendarCheck, P.Appointments, 1], ['futwork', 'Futwork visits', PhoneCall, P.FutworkNames, 1], ['meta-ads', 'Meta ads', Megaphone, P.MetaAds, 1], ['campaigns', 'Campaigns', Network, P.Campaigns, 1], ['teacher-hiring', 'Teacher hiring', UserPlus, P.Hiring, 1]]],
   ['Content', [['content-bank', 'Content bank', Film, P.ContentBank, 1], ['change-history', 'Change history', History, P.Changes, 1], ['creative-bank', 'Creative bank', Images, P.CreativeBank], ['social-planner', 'Social planner', LayoutGrid, P.Planner]]],
   ['My day', [['my-calendar', 'Calendar', CalendarDays, P.Calendar], ['to-do', 'To-do list', ListChecks, P.Todo]]],
