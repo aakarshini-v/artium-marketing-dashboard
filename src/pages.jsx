@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { AlertTriangle, Eye, ThumbsUp, Sparkles, ArrowUp, Plus, Pencil, ChevronLeft, ChevronRight, Play, Image as Img, ExternalLink, Check } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Eye, ThumbsUp, Sparkles, ArrowUp, Plus, Pencil, ChevronLeft, ChevronRight, Play, Image as Img, ExternalLink, Check, X } from 'lucide-react';
 import { Bars, Card, Chart, Delta, Empty, Form, Pill, SearchBox, Seg, Stat, Table } from './ui.jsx';
 import { add, addMonths, dow, grain, long, monthEnd, monthName, monthStart, resolve, short, span, WD } from './dates.js';
 import { AGES, CENTRES, COURSES, adRows, ads, calls, callStats, bookings, counts, covered, div, fmt, funnel, futwork, group, meta, metaFor, pick, series, sum } from './metrics.js';
@@ -245,14 +245,69 @@ export function ContentBank({ data, r, centre, store, t }) {
 }
 
 /* 8. Facebook change history */
+const CCAT = { Campaign: ['Created', 'Paused', 'Restarted', 'Budget increased', 'Budget decreased', 'Objective changed', 'Bid strategy changed', 'Renamed'], 'Ad set': ['Created', 'Paused', 'Restarted', 'Targeting changed', 'Budget increased', 'Budget decreased', 'Placements changed', 'Schedule changed', 'Renamed'], Ad: ['Added creative', 'Paused', 'Restarted', 'Edited creative', 'Copy changed', 'Lead form changed', 'Deleted', 'Renamed'] };
+const CLABEL = { Campaign: 'Campaign', 'Ad set': 'Ad set / audience', Ad: 'Ad / creative' }, CST = ['Change logged', 'Monitoring', 'Done'], OBJ = ['Lead Gen', 'Awareness', 'Traffic', 'Engagement', 'Sales', 'Hiring'];
+const ctone = (t) => (/paused|deleted/i.test(t) ? 'red' : /created|added/i.test(t) ? 'green' : /restarted/i.test(t) ? 'brown' : /budget/i.test(t) ? 'teal' : 'violet');
+const stone = { 'Change logged': 'yellow', Monitoring: 'blue', Done: 'grey' };
+// Older entries (from the Meta log) used a simpler shape; read them into the new one.
+function normChange(x) {
+  if (x.level) return x;
+  const by = /^Done by ([^.(]+)/.exec(x.why || '');
+  const c = x.change || '', names = (c.split(': ').slice(1).join(': ') || '').split('; ').map((y) => y.replace(/ ₹.*$| \(₹.*$/, '').trim()).filter(Boolean);
+  const level = /ad sets?|New ad set|targeting/i.test(c) || x.by === 'Budget' ? 'Ad set' : /campaign/i.test(c.split(':')[0]) ? 'Campaign' : 'Ad';
+  const ups = [...c.matchAll(/₹([\d,]+) → ₹([\d,]+)/g)].map((m) => +m[2].replace(/,/g, '') - +m[1].replace(/,/g, ''));
+  const t = /^Turned off|^Deleted/.test(c) ? (/^Deleted/.test(c) ? 'Deleted' : 'Paused') : /^Turned on/.test(c) ? 'Restarted' : /^Launched/.test(c) ? 'Added creative' : /^Edited/.test(c) ? 'Edited creative' : /^Changed targeting/.test(c) ? 'Targeting changed' : /^New ad set/.test(c) ? 'Created' : /^Campaign renamed/.test(c) ? 'Renamed' : x.by === 'Budget' ? (ups.some((u) => u > 0) ? 'Budget increased' : 'Budget decreased') : 'Edited creative';
+  return { ...x, level, types: [t], adset: level === 'Ad set' ? names.join('; ') : '', ad: level === 'Ad' ? names.join('; ') : '', details: c, why: by ? '' : x.why, who: by ? by[1].trim() : x.who, status: x.status || 'Change logged', objective: /hiring/i.test(x.campaign) ? 'Hiring' : 'Lead Gen' };
+}
+const CM = [['spend', 'Spend', fmt.inr, 'none'], ['leads', 'Leads', fmt.num, 'up'], ['cpl', 'CPL', fmt.inr, 'down'], ['ctr', 'CTR', fmt.pct, 'up'], ['cpm', 'CPM', fmt.inr, 'down'], ['cpc', 'CPC', fmt.inr, 'down'], ['hook', 'Hook rate', fmt.pct, 'up']];
+function effect(data, x, t) {
+  const last = data.cover.ads?.to || t, list = (v) => String(v || '').split(';').map((y) => y.trim()).filter(Boolean), sets = list(x.adset), adsL = list(x.ad);
+  const pool = [...data.ads, ...(data.hiring || [])].filter((y) => (!x.campaign || y.campaign === x.campaign) && (!sets.length || sets.includes(y.adset)) && (!adsL.length || adsL.includes(y.ad)));
+  const win = (a, b) => ads(pool.filter((y) => y.date >= a && y.date <= b)), end = add(x.date, 7) < last ? add(x.date, 7) : last;
+  return { before: win(add(x.date, -7), add(x.date, -1)), after: x.date < last ? win(add(x.date, 1), end) : null, days: x.date < last ? Math.round((Date.parse(end) - Date.parse(x.date)) / 864e5) : 0, matched: pool.length > 0 };
+}
+function ChangeForm({ value, data, onSave, onDelete, onClose }) {
+  const [v, setV] = useState(value), ref = useRef(), set = (k, x) => setV((o) => ({ ...o, [k]: x }));
+  useEffect(() => { ref.current.showModal(); }, []);
+  const all = [...data.ads, ...(data.hiring || [])], camps = [...new Set([...data.meta.map((x) => x.campaign), ...all.map((x) => x.campaign)])].filter(Boolean).sort();
+  const sets = [...new Set(all.filter((x) => !v.campaign || x.campaign === v.campaign).map((x) => x.adset))].sort(), adNames = [...new Set(all.filter((x) => (!v.campaign || x.campaign === v.campaign) && (!v.adset || x.adset === v.adset)).map((x) => x.ad))].sort();
+  const types = v.types || [], toggle = (t) => set('types', types.includes(t) ? types.filter((y) => y !== t) : [...types, t]), setup = types.some((t) => /created|added creative/i.test(t)) || v.showSetup;
+  const F = (k, t, o = {}) => <label className={o.wide ? 'wide' : ''}><span>{t}</span>{o.long ? <textarea rows={o.rows || 3} value={v[k] ?? ''} placeholder={o.ph} onChange={(e) => set(k, e.target.value)} /> : o.opts ? <select value={v[k] ?? ''} onChange={(e) => set(k, e.target.value)}>{o.opts.map((x) => <option key={x}>{x}</option>)}</select> : <input type={o.type || 'text'} list={o.list} required={o.req} value={v[k] ?? ''} placeholder={o.ph} onChange={(e) => set(k, e.target.value)} />}</label>;
+  return <dialog ref={ref} className="chgform" onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}><form onSubmit={(e) => { e.preventDefault(); if (!types.length) return; onSave({ ...v, showSetup: undefined }); ref.current.close(); }}>
+    <header><h2>{value.id ? 'Edit change' : 'Log a change'}</h2><button type="button" className="icon" aria-label="Close" onClick={() => ref.current.close()}><X size={20} /></button></header>
+    <div className="fields">
+      <div className="wide"><span className="lab">What did you change?</span><div className="seg" role="radiogroup">{Object.keys(CCAT).map((c) => <button type="button" key={c} role="radio" aria-checked={v.level === c} className={v.level === c ? 'on' : ''} onClick={() => setV((o) => ({ ...o, level: c, types: (o.types || []).filter((t) => CCAT[c].includes(t)) }))}>{CLABEL[c]}</button>)}</div></div>
+      <div className="wide"><span className="lab">Kind of change (pick one or more)</span><div className="chips">{CCAT[v.level].map((t) => <button type="button" key={t} aria-pressed={types.includes(t)} className={'chip c-' + ctone(t) + (types.includes(t) ? ' on' : '')} onClick={() => toggle(t)}>{t}</button>)}</div>{!types.length && <small className="hint">Pick at least one.</small>}</div>
+      {F('date', 'Date', { type: 'date', req: 1 })}{F('status', 'Stage', { opts: CST })}{F('who', 'Done by', { ph: 'e.g. Simran Saldanha' })}<span />
+      {F('campaign', 'Campaign', { list: 'dl-camp', wide: 1, req: 1 })}<datalist id="dl-camp">{camps.map((c) => <option key={c} value={c} />)}</datalist>
+      {F('objective', 'Objective', { opts: OBJ })}{v.level !== 'Campaign' ? F('adset', 'Ad set / audience', { list: 'dl-set', ph: 'e.g. ALW & THO | 5KM | LEAD FORM' }) : <span />}<datalist id="dl-set">{sets.map((c) => <option key={c} value={c} />)}</datalist>
+      {v.level === 'Ad' && <>{F('ad', 'Ad / creative', { list: 'dl-ad', wide: 1 })}<datalist id="dl-ad">{adNames.map((c) => <option key={c} value={c} />)}</datalist></>}
+      {F('details', 'What changed', { long: 1, wide: 1, rows: 2, ph: 'e.g. Increased budget by 15% (₹1,985 a day)' })}
+      {F('why', 'Reason', { long: 1, wide: 1, rows: 2, ph: 'Why you made this change' })}
+      <div className="wide setupbar"><b>Setup details</b>{!types.some((t) => /created|added creative/i.test(t)) && <button type="button" className="ghost" onClick={() => set('showSetup', !v.showSetup)}>{setup ? 'Hide' : 'Add'}</button>}</div>
+      {setup && <>{F('budget', 'Daily budget (₹)', { type: 'number' })}{F('centre', 'Centre', { opts: ['', 'Alwarpet', 'Thoraipakkam', 'Alwarpet and Thoraipakkam', 'Bangalore', 'All centres'] })}{F('location', 'Location and radius', { ph: 'e.g. 5 km around Alwarpet' })}{F('age', 'Age and gender', { ph: 'e.g. 25–55, all' })}{F('audience', 'Interests or audience', { long: 1, wide: 1, rows: 2, ph: 'Interests, lookalikes, remarketing lists' })}{F('course', 'Courses', { ph: 'e.g. Guitar, Piano' })}{F('placements', 'Placements', { ph: 'e.g. Advantage+, Reels only' })}{F('creatives', 'Creatives', { long: 1, wide: 1, rows: 2, ph: 'Ad names or links' })}{F('form', 'Lead form or landing page', { wide: 1 })}</>}
+      {F('result', 'What happened (your notes)', { long: 1, wide: 1, rows: 2, ph: 'Fill this in once you have watched the numbers' })}
+    </div>
+    <footer>{onDelete && <button type="button" className="ghost danger" onClick={() => { onDelete(); ref.current.close(); }}>Delete</button>}<button type="submit" className="cta" disabled={!types.length}>Save</button></footer></form></dialog>;
+}
 export function Changes({ data, r, store, t }) {
-  const s = store('changes'), [edit, setEdit] = useState(null), KINDS = ['Budget', 'Creative', 'Audience', 'Campaign'], camps = [...new Set(data.meta.map((x) => x.campaign))];
-  const [k, setK] = useState('All'), rows = s.rows.filter((x) => x.date >= r.now.from && x.date <= r.now.to && (k === 'All' || x.by === k)).sort((a, b) => (a.date < b.date ? 1 : -1));
-  const cpl = (c, from, to) => meta(data.meta.filter((x) => x.campaign === c && x.date >= from && x.date <= to)).cpl;
-  return <><div className="bar"><Seg label="Kind of change" value={k} set={setK} opts={['All', ...KINDS]} /><AddBtn onClick={() => setEdit({ date: t, campaign: camps[0], by: 'Budget', change: '', why: '' })}>Log a change</AddBtn></div>
-    <p className="hint">Each change shows the campaign’s cost per lead for the seven days before and up to seven days after.</p>
-    {rows.length ? <ol className="log">{rows.map((x) => { const end = add(x.date, 7) < t ? add(x.date, 7) : t, before = cpl(x.campaign, add(x.date, -7), add(x.date, -1)), after = x.date < t ? cpl(x.campaign, add(x.date, 1), end) : null; return <li key={x.id}><time>{short(x.date)}</time><div><h3>{x.change}</h3><p>{x.why}</p><p className="hint">{x.campaign} · {x.by}</p></div><dl><div><dt>CPL before</dt><dd>{fmt.inr(before)}</dd></div><div><dt>CPL after</dt><dd>{after == null ? (x.date >= t ? 'Too early' : '–') : fmt.inr(after)}</dd></div>{after != null && before != null && <Delta now={after} prev={before} good="down" />}</dl><button className="icon" aria-label={'Edit: ' + x.change} onClick={() => setEdit(x)}><Pencil size={16} /></button></li>; })}</ol> : <Empty>No changes logged in these dates. Use “Log a change” to add one.</Empty>}
-    {edit && <Form title={edit.id ? 'Edit change' : 'Log a change'} value={edit} onClose={() => setEdit(null)} onSave={s.save} onDelete={edit.id && (() => s.remove(edit.id))} fields={[{ k: 'date', t: 'Date', type: 'date', req: 1 }, { k: 'by', t: 'Kind', opts: KINDS }, { k: 'campaign', t: 'Campaign', opts: camps, wide: 1 }, { k: 'change', t: 'What changed', req: 1, wide: 1 }, { k: 'why', t: 'Why', long: 1, wide: 1 }]} />}</>;
+  const s = store('changes'), [edit, setEdit] = useState(null), [lv, setLv] = useState('All'), [ty, setTy] = useState('All kinds'), [st, setSt] = useState('All stages'), [cp, setCp] = useState('All campaigns'), [q, setQ] = useState('');
+  const list = s.rows.map(normChange), camps = [...new Set(list.map((x) => x.campaign))].filter(Boolean).sort(), kinds = [...new Set(Object.values(CCAT).flat())];
+  const rows = list.filter((x) => x.date >= r.now.from && x.date <= r.now.to && (lv === 'All' || x.level === lv) && (ty === 'All kinds' || (x.types || []).includes(ty)) && (st === 'All stages' || x.status === st) && (cp === 'All campaigns' || x.campaign === cp) && (!q || [x.details, x.why, x.adset, x.ad, x.campaign, x.result].join(' ').toLowerCase().includes(q.toLowerCase()))).sort((a, b) => (a.date < b.date ? 1 : -1));
+  const sel = (l, val, setV, opts) => <label className="sel"><span className="sr">{l}</span><select value={val} onChange={(e) => setV(e.target.value)}>{opts.map((o) => <option key={o}>{o}</option>)}</select></label>;
+  const count = (k) => list.filter((x) => x.date >= r.now.from && x.date <= r.now.to && x.status === k).length;
+  return <><div className="bar"><Seg label="Level" value={lv} set={setLv} opts={[['All', 'All'], ...Object.keys(CCAT).map((c) => [c, CLABEL[c]])]} /><AddBtn onClick={() => setEdit({ date: t, level: 'Campaign', types: [], status: 'Change logged', objective: 'Lead Gen', campaign: '' })}>Log a change</AddBtn></div>
+    <div className="bar filters">{sel('Kind of change', ty, setTy, ['All kinds', ...kinds])}{sel('Stage', st, setSt, ['All stages', ...CST])}{sel('Campaign', cp, setCp, ['All campaigns', ...camps])}<SearchBox value={q} set={setQ} label="Search changes" /></div>
+    <div className="stagecount">{CST.map((k) => <button key={k} className={'tag t-' + stone[k] + (st === k ? ' on' : '')} onClick={() => setSt(st === k ? 'All stages' : k)}>{k} · {count(k)}</button>)}</div>
+    {rows.length ? <ol className="log chg">{rows.map((x) => { const e = effect(data, x, t); return <li key={x.id}><time>{short(x.date)}</time><div className="main">
+      <div className="tags">{(x.types || []).map((y) => <span key={y} className={'tag t-' + ctone(y)}>{y}</span>)}<span className={'tag t-' + stone[x.status || 'Change logged']}>{x.status || 'Change logged'}</span></div>
+      <h3>{x.details || '–'}</h3>
+      <p className="path">{[x.campaign, x.adset, x.ad].filter(Boolean).join(' › ')}<span> · {CLABEL[x.level]}{x.objective ? ' · ' + x.objective : ''}{x.who ? ' · by ' + x.who : ''}</span></p>
+      {x.why && <p><b>Reason:</b> {x.why}</p>}{x.result && <p><b>What happened:</b> {x.result}</p>}
+      {(x.budget || x.location || x.audience || x.course || x.creatives) && <p className="hint">{[x.budget && `₹${x.budget}/day`, x.centre, x.location, x.age, x.audience, x.course, x.placements, x.creatives].filter(Boolean).join(' · ')}</p>}
+      {e.matched ? <div className="eff"><span className="hint">7 days before → {e.after ? `${e.days} ${e.days === 1 ? 'day' : 'days'} after` : 'after (no data yet)'}</span><dl>{CM.map(([k, n, f, g]) => <div key={k}><dt>{n}</dt><dd>{f(e.before[k])} → {e.after ? f(e.after[k]) : '–'}{e.after && <Delta now={e.after[k]} prev={e.before[k]} good={g} />}</dd></div>)}</dl></div> : <p className="hint">No ad data matches this campaign or ad set yet.</p>}
+    </div><button className="icon" aria-label="Edit change" onClick={() => setEdit(x)}><Pencil size={18} /></button></li>; })}</ol> : <Empty>No changes match. Use “Log a change” to add one.</Empty>}
+    {edit && <ChangeForm value={edit} data={data} onClose={() => setEdit(null)} onSave={(v) => s.save({ ...v, id: v.id || 'chg-' + Date.now().toString(36) })} onDelete={edit.id && (() => s.remove(edit.id))} />}</>;
 }
 
 /* 9. Creative bank, socials */
