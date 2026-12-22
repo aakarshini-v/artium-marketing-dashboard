@@ -125,3 +125,28 @@ td .delta{margin-left:8px}@media(max-width:700px){.ftabs button{padding:10px 12p
 .setupbar{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #ECE7FA;padding-top:12px}
 @media(max-width:700px){.log.chg li{grid-template-columns:1fr 40px}.log.chg time{grid-column:1/-1}.log.chg .main{grid-column:1}.eff dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .chgform .seg button[aria-checked=true]{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(1,7,60,.12)}
+/* Phone: smaller, denser */
+@media(max-width:700px){
+body{font-size:14px}h1{font-size:22px}h2{font-size:16px}h3{font-size:14.5px}
+main{padding:10px 10px 84px!important;gap:10px!important}.top{gap:8px;margin-bottom:10px}
+.card{padding:12px;border-radius:14px}.stats{gap:8px}.stat{padding:10px 12px;border-radius:14px}.stat dt,.stat .lab,.stat>span:first-child{font-size:12.5px}.stat b,.stat .v,.stat dd{font-size:20px}
+.seg button{min-height:34px;padding:0 10px;font-size:13.5px}.sel select,.filters select{min-height:38px;font-size:14px}.search input{min-height:38px;font-size:14px}
+.cta,.ghost,.add{min-height:38px;font-size:14px;padding:0 12px}
+table{font-size:13px}th,td{padding:7px 8px}
+.askbox{padding:18px 14px}.askbox h1{font-size:22px}.askbox p{font-size:14px}.askbox input{font-size:15px;min-height:40px}.try button{font-size:13px;padding:6px 11px;min-height:34px}
+.ans p{font-size:15px}.note,.hint{font-size:13px}
+.log.chg li{padding:12px;gap:6px}.log.chg h3{font-size:14.5px}.tag{font-size:12px;padding:2px 9px}.eff{padding:8px 10px}.eff dd{font-size:13px}.eff dt{font-size:11.5px}
+.watch li{padding:10px 12px}.watch span{font-size:13.5px}.watch em{font-size:13px}
+.ftabs button{padding:8px 10px;font-size:14px}.legend{font-size:12px}
+.mhead{padding:8px 12px}.tabbar a,.tabbar button{font-size:11px}
+}
+@media(max-width:700px){
+.banner,.live,.notice,main>p:first-child{font-size:12px!important;padding:7px 10px!important;border-radius:10px!important}
+.card p,.card>header p,.sec p{font-size:13px}.datebtn{min-height:44px;padding:4px 10px}.datebtn b,.datebtn strong{font-size:14px}.datebtn small,.datebtn span{font-size:12px}
+.cmp,.filters .sel select{min-height:38px;font-size:13.5px}
+.mchat{padding:12px}.mchat form{margin:8px 0}.mchat input{font-size:14px;min-height:38px}.mchat form button{width:38px;height:38px}.mchat .try button{font-size:12.5px;padding:5px 10px;min-height:32px}.mchat .ans p{font-size:14px}
+.funnel b,.fun b,.step b{font-size:22px}.step,.fun li{padding:8px 0}
+.askbox .try button{font-size:12.5px}
+}
+@media(max-width:700px){.sample{font-size:12px;padding:7px 10px;border-radius:10px;line-height:1.35}.datebtn b{font-size:14px}.datebtn small{font-size:12px}.card>header p,.card .sub{font-size:13px}}
+@media(max-width:700px){.stagecount .tag{font-size:12.5px;padding:4px 10px}.search{min-height:40px}.search input{min-height:36px}}
