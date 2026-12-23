@@ -116,7 +116,7 @@ Answer in two to six short plain sentences, no markdown or headings, direct answ
 const inP = (x, a, b) => x && x >= a && x <= b;
 export function intelSummary(d, { from, to, by = 'cohort', centre, cohort } = {}) {
   const L = (d.intel || []).filter((x) => (!centre || x.centre === centre) && (!cohort || x.cohort === cohort));
-  const called = L.filter((x) => x.from <= to && x.to >= from), groups = by === 'total' ? [['All', called]] : [...group(called, by)];
+  const called = L.filter((x) => x.from <= to && x.to >= from), groups = by === 'total' ? [['All', called]] : [...group(called, by === 'caller' ? (x) => x.bookedBy || x.caller : by)];
   const r1 = (n) => (n == null ? null : Math.round(n * 100) / 100), avg = (a, k) => { const v = a.map((x) => x[k]).filter((y) => y != null); return v.length ? r1(v.reduce((s, y) => s + y, 0) / v.length) : null; };
   const rows = groups.map(([name, x]) => { const bk = x.filter((y) => inP(y.booked, from, to)), due = L.filter((y) => (by === 'total' || y[by] === name) && inP(y.demo, from, to) && y.show && y.show !== 'Upcoming'), cameDue = due.filter((y) => y.show === 'On time' || y.show === 'Came later');
     const same = x.filter((y) => inP(y.from, from, to) && inP(y.booked, from, to) && inP(y.came, from, to)).length;

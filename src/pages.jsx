@@ -163,6 +163,19 @@ function istat(L, p) {
     ni: any('ni'), busy: any('busy'), vm: any('vm'), cb: any('cb') };
 }
 const OUTN = ['Not Connected', 'Voicemail', 'Busy or Improper Response', 'Schedule Call Back', 'Not Interested', 'Demo Visit Booked', 'Demo Visit Rescheduled', 'Visit Already Scheduled or Done', 'First Reminder Shared', 'Final Reminder Shared'];
+function CallerDemos({ data, r, inC }) {
+  const [range, setRange] = useState('all'), [m, setM] = useState('booked');
+  const inR = (x) => range === 'all' || (x >= r.now.from && x <= r.now.to);
+  const B = data.intel.filter((x) => x.booked && x.bookedBy && inC(x) && inR(x.booked)), callsBy = new Map();
+  for (const x of data.intelDays) if (inC(x) && inR(x.date)) callsBy.set(x.caller, (callsBy.get(x.caller) || 0) + x.n);
+  const row = (name, x) => { const due = x.filter((y) => y.show && y.show !== 'Upcoming'), came = x.filter((y) => y.show === 'On time' || y.show === 'Came later').length; return { id: name, name, calls: callsBy.get(name) ?? null, booked: x.length, onTime: x.filter((y) => y.show === 'On time').length, later: x.filter((y) => y.show === 'Came later').length, no: x.filter((y) => y.show === 'No-show').length, up: x.filter((y) => y.show === 'Upcoming').length, came, rate: div(came, due.length), per: div(x.length, callsBy.get(name)) }; };
+  const rows = [...group(B, 'bookedBy')].map(([n, x]) => row(n, x)).sort((a, b) => b.booked - a.booked), months = [...new Set(B.map((x) => x.booked.slice(0, 7)))].sort(), names = rows.map((x) => x.name);
+  const val = (x) => (m === 'booked' ? x.length : m === 'came' ? x.filter((y) => y.show === 'On time' || y.show === 'Came later').length : m === 'no' ? x.filter((y) => y.show === 'No-show').length : x.filter((y) => y.show === 'Came later').length);
+  return <><Card title="Caller-wise demos" sub="By the caller who booked the demo. Came and no-show are checked against the Futwork tab and the centre visit sheets." right={<Seg label="Dates" value={range} set={setRange} opts={[['all', 'All time'], ['dates', 'These dates']]} />}>
+      <Table rows={rows} start={['booked', -1]} foot={{ ...row('Total', B), calls: [...callsBy.values()].reduce((a, b) => a + b, 0) }} cols={[{ k: 'name', t: 'Caller', wide: 1 }, { k: 'calls', t: 'Calls made', f: fmt.num }, { k: 'booked', t: 'Demos booked', f: fmt.num }, { k: 'per', t: 'Bookings per call', f: fmt.pct }, { k: 'onTime', t: 'Came on time', f: fmt.num }, { k: 'no', t: 'No-show', f: fmt.num }, { k: 'later', t: 'Came after no-show', f: fmt.num }, { k: 'up', t: 'Demo still to come', f: fmt.num }, { k: 'rate', t: 'Show-up rate', f: fmt.pct }]} /></Card>
+    <Card title="Caller-wise, month by month" sub="By the month the demo was booked" right={<Seg label="Show" value={m} set={setM} opts={[['booked', 'Booked'], ['came', 'Came'], ['no', 'No-show'], ['later', 'Came after no-show']]} />}>
+      <Table rows={months.map((mo) => { const x = B.filter((y) => y.booked.startsWith(mo)); return { id: mo, name: monthName(mo + '-01'), ...Object.fromEntries(names.map((n) => [n, val(x.filter((y) => y.bookedBy === n))])), total: val(x) }; })} cols={[{ k: 'name', t: 'Month', wide: 1 }, ...names.map((n) => ({ k: n, t: n, f: fmt.num })), { k: 'total', t: 'Total', f: fmt.num }]} /></Card></>;
+}
 export function FutworkIntel({ data, r }) {
   const [cen, setCen] = useState('All centres'), [co, setCo] = useState('All cohorts'), [view, setView] = useState('all');
   if (!data.intel) return <Empty>The Futwork call log (Sheet31 of the Offline Daily Tracker) is not connected yet.</Empty>;
@@ -200,6 +213,7 @@ export function FutworkIntel({ data, r }) {
     <Card title="Cohort-wise"><Table start={['leads', -1]} rows={tbl('cohort')} foot={{ name: 'Total', ...A }} cols={cols('Cohort')} /></Card>
     <Card title="Centre-wise" sub="Centre from the booking. Leads never booked show as No centre yet (or Bangalore, from the cohort)."><Table rows={tbl('centre', ICEN)} foot={{ name: 'Total', ...A }} cols={cols('Centre')} /></Card>
     <Card title="Rescheduling and showing up" sub="Booked leads, by how often they rescheduled"><Table rows={[0, 1, 2, 3].map((k) => { const x = L.filter((y) => y.booked && (k === 3 ? y.resched >= 3 : y.resched === k)), s = istat(x, r.now); return { id: k, name: k === 0 ? 'Never rescheduled' : k === 3 ? '3 times or more' : k === 1 ? 'Once' : 'Twice', ...s }; }).filter((x) => x.booked)} cols={[{ k: 'name', t: '', wide: 1 }, { k: 'booked', t: 'Booked', f: fmt.num }, { k: 'onTime', t: 'Came on time', f: fmt.num }, { k: 'later', t: 'Came after no-show', f: fmt.num }, { k: 'noShow', t: 'No-show', f: fmt.num }, { k: 'showRate', t: 'Show-up rate', f: fmt.pct }]} /></Card>
+    <CallerDemos data={data} r={r} inC={inC} />
     <Card title="Callers"><Table rows={callers} cols={[{ k: 'name', t: 'Caller', wide: 1 }, { k: 'calls', t: 'Calls', f: fmt.num }, { k: 'conn', t: 'Picked up', f: fmt.pct }, { k: 'bk', t: 'Bookings', f: fmt.num }, { k: 'per', t: 'Bookings per call', f: fmt.pct }]} /></Card></>;
 }
 
