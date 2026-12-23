@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, Search } from 'lucide-react';
+import { makeXlsx, saveBlob, styleOf } from './xlsx.js';
+import { X, Search, Table2, BarChart3, PieChart, LineChart, FileSpreadsheet } from 'lucide-react';
 
 export function Delta({ now, prev, good = 'up', vs }) {
   if (prev == null || now == null) return vs ? <span className="delta flat">No earlier figure</span> : null;
@@ -57,14 +58,53 @@ export function Bars({ rows, f, total }) {
   if (!rows.length) return <Empty>Nothing in these dates.</Empty>;
   return <ul className="bars">{rows.map((r) => <li key={r.name}><span>{r.name}</span><b>{f(r.v)}{total ? <small>{Math.round((r.v / total) * 100)}%</small> : null}</b><div><i style={{ width: `${(r.v / m) * 100}%` }} /></div></li>)}</ul>;
 }
-export function Table({ cols, rows, empty = 'Nothing in these dates.', foot, start }) {
-  const [s, setS] = useState(start || null), [n, setN] = useState(25);
+const PAL = ['#4101F7', '#DD30B1', '#F2B640', '#12A27A', '#6601FD', '#F1B6FA', '#2A009E', '#FF7A59', '#9AA3B5'];
+function Pie({ items, f }) {
+  const tot = items.reduce((a, x) => a + Math.max(0, x.v), 0) || 1; let acc = 0;
+  const arc = (a0, a1) => { const p = (a) => [100 + 80 * Math.sin(a * 2 * Math.PI), 100 - 80 * Math.cos(a * 2 * Math.PI)], [x0, y0] = p(a0), [x1, y1] = p(a1); return `M${x0} ${y0}A80 80 0 ${a1 - a0 > 0.5 ? 1 : 0} 1 ${x1} ${y1}`; };
+  return <div className="pie"><svg viewBox="0 0 200 200" role="img" aria-label="Pie chart">{items.map((x, i) => { const a0 = acc / tot; acc += Math.max(0, x.v); const a1 = acc / tot; return a1 - a0 >= 0.9999 ? <circle key={i} cx="100" cy="100" r="80" fill="none" stroke={PAL[i % PAL.length]} strokeWidth="34" /> : <path key={i} d={arc(a0, a1)} fill="none" stroke={PAL[i % PAL.length]} strokeWidth="34"><title>{`${x.name}: ${f(x.v)}`}</title></path>; })}</svg>
+    <ul>{items.map((x, i) => <li key={i}><i style={{ background: PAL[i % PAL.length] }} /><span>{x.name}</span><b>{f(x.v)}</b><small>{Math.round((Math.max(0, x.v) / tot) * 100)}%</small></li>)}</ul></div>;
+}
+export const TABLES = new Map();
+const clean = (n) => String(n).replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'Sheet';
+const plain = (v) => (v == null ? '' : typeof v === 'number' || typeof v === 'string' ? v : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : '');
+function tabOf({ box, cols, rows, foot, name }) {
+  const val = (c, x) => { const v = x[c.k]; if (typeof v === 'number' || (typeof v === 'string' && v)) return v; if (c.r && box.current) return ''; return plain(v); };
+  const styles = cols.map((c) => styleOf(c.f, rows.map((x) => x[c.k]).find((v) => typeof v === 'number')));
+  return { name: name || sheetName(box.current), head: cols.map((c) => c.t), rows: rows.map((x) => cols.map((c) => val(c, x))), styles, foot: foot ? cols.map((c) => plain(foot[c.k])) : null };
+}
+// Every table on the current page, in page order, plus the headline numbers, as one Excel file with a tab each.
+export function savePageSheets(title, period) {
+  const list = [...TABLES.values()].filter((t) => t.box.current?.isConnected).sort((a, b) => (a.box.current.compareDocumentPosition(b.box.current) & 4 ? -1 : 1));
+  const stats = [...document.querySelectorAll('main .stat')].map((el) => { const lab = el.querySelector('.lab')?.innerText?.trim(), val = el.querySelector('b')?.innerText?.trim(); return lab && val ? [lab, val] : null; }).filter(Boolean);
+  const tabs = [];
+  if (stats.length) tabs.push({ name: 'Headline numbers', head: ['Measure', 'Value'], rows: [...stats, ...(period ? [['Dates', period]] : [])], styles: [0, 0], foot: null });
+  for (const t of list) tabs.push(tabOf(t));
+  if (!tabs.length) return false;
+  saveBlob(makeXlsx(tabs), `${clean(title)}${period ? ' ' + clean(period) : ''}.xlsx`); return true;
+}
+function sheetName(el) { const h = el?.closest('section, .card')?.querySelector('h2, h3'); return (h?.innerText || 'Table').replace(/[^\w ()-]+/g, ' ').trim().slice(0, 60) || 'Table'; }
+export function Table({ cols, rows, empty = 'Nothing in these dates.', foot, start, name }) {
+  const [s, setS] = useState(start || null), [n, setN] = useState(25), [view, setView] = useState('table'), [mk, setMk] = useState(null), box = useRef(), me = useRef(Symbol('t'));
+  useEffect(() => () => TABLES.delete(me.current), []);
   if (!rows.length) return <Empty>{empty}</Empty>;
   const r = s ? [...rows].sort((a, b) => { const x = a[s[0]], y = b[s[0]]; if (x == null) return 1; if (y == null) return -1; return (x > y ? 1 : x < y ? -1 : 0) * s[1]; }) : rows;
-  return <><div className="scroll"><table><thead><tr>{cols.map((c) => <th key={c.k} className={c.f ? 'n' : ''} aria-sort={s?.[0] === c.k ? (s[1] > 0 ? 'ascending' : 'descending') : undefined}><button onClick={() => setS(s?.[0] === c.k ? [c.k, -s[1]] : [c.k, c.f ? -1 : 1])}>{c.t}{s?.[0] === c.k ? (s[1] > 0 ? ' ↑' : ' ↓') : ''}</button></th>)}</tr></thead>
+  const label = cols[0], nums = cols.filter((c, i) => i && c.f && rows.some((x) => typeof x[c.k] === 'number')), m = nums.find((c) => c.k === mk) || nums[0];
+  const lab = (x) => String(x[label.k] ?? '–'), pts = m ? r.filter((x) => typeof x[m.k] === 'number').map((x) => ({ name: lab(x), v: x[m.k] })) : [];
+  const pieItems = (() => { const p = [...pts].filter((x) => x.v > 0).sort((a, b) => b.v - a.v); return p.length > 8 ? [...p.slice(0, 7), { name: 'Others', v: p.slice(7).reduce((a, x) => a + x.v, 0) }] : p; })();
+  TABLES.set(me.current, { box, cols, rows: r, foot, name });
+  const sheet = () => { const t = tabOf({ box, cols, rows: r, foot, name }); saveBlob(makeXlsx([t]), `${clean(t.name)}.xlsx`); };
+  const V = [['table', 'Table', Table2], ['bar', 'Bar chart', BarChart3], ['pie', 'Pie chart', PieChart], ['line', 'Line graph', LineChart]];
+  return <div ref={box} className="tview"><div className="tbar">{nums.length > 0 && <div className="vsw" role="group" aria-label="Show as">{V.map(([k, t, I]) => <button key={k} title={t} aria-label={t} aria-pressed={view === k} onClick={() => setView(k)}><I size={17} /></button>)}</div>}
+      {view !== 'table' && nums.length > 1 && <label className="sel msel"><span className="sr">Measure</span><select value={m.k} onChange={(e) => setMk(e.target.value)}>{nums.map((c) => <option key={c.k} value={c.k}>{c.t}</option>)}</select></label>}
+      <button className="sheetbtn" title="Download this table as an Excel sheet" aria-label="Download as a sheet" onClick={sheet}><FileSpreadsheet size={17} /><span>Sheet</span></button></div>
+    {view === 'table' || !m ? <><div className="scroll"><table><thead><tr>{cols.map((c) => <th key={c.k} className={c.f ? 'n' : ''} aria-sort={s?.[0] === c.k ? (s[1] > 0 ? 'ascending' : 'descending') : undefined}><button onClick={() => setS(s?.[0] === c.k ? [c.k, -s[1]] : [c.k, c.f ? -1 : 1])}>{c.t}{s?.[0] === c.k ? (s[1] > 0 ? ' ↑' : ' ↓') : ''}</button></th>)}</tr></thead>
     <tbody>{r.slice(0, n).map((x, i) => <tr key={x.id ?? i}>{cols.map((c) => <td key={c.k} className={c.f ? 'n' : c.wide ? 'wide' : ''}>{c.r ? c.r(x) : c.f ? c.f(x[c.k]) : x[c.k] || '–'}</td>)}</tr>)}</tbody>
     {foot && <tfoot><tr>{cols.map((c) => <td key={c.k} className={c.f ? 'n' : ''}>{c.f ? c.f(foot[c.k]) : foot[c.k]}</td>)}</tr></tfoot>}</table></div>
-    {rows.length > n && <button className="more" onClick={() => setN(n + 50)}>Show more ({rows.length - n} left)</button>}</>;
+    {rows.length > n && <button className="more" onClick={() => setN(n + 50)}>Show more ({rows.length - n} left)</button>}</>
+    : view === 'pie' ? <Pie items={pieItems} f={m.f} />
+    : view === 'line' ? <Chart name={m.t} f={m.f} kind="line" data={pts.map((x) => ({ label: x.name.length > 14 ? x.name.slice(0, 13) + '…' : x.name, v: x.v, p: null }))} />
+    : <Bars rows={pts.slice(0, 20)} f={m.f} />}</div>;
 }
 export function Form({ title, fields, value, onSave, onClose, onDelete }) {
   const [v, setV] = useState(value), ref = useRef();
