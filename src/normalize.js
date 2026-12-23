@@ -85,19 +85,19 @@ export function normalize(raw, { names = false, today, pack = false } = {}) {
     const fix = (dt) => { if (Math.abs(Date.parse(dt) - mid) < 50 * 864e5) return dt; const [y, m, dd] = dt.split('-'), sw = `${y}-${dd}-${m}`; return +dd <= 12 && Math.abs(Date.parse(sw) - mid) < 50 * 864e5 ? sw : dt; };
     for (const x of t.rows) x.date = fix(x.date);
     for (const x of t.rows) { const p = pid(x.p); if (!p) continue; (G.get(p) || G.set(p, []).get(p)).push(x); }
-    d.intel = [];
+    d.intel = []; var IP = new Map(); const FV = new Map(); if (raw.futVisits) for (const x of table(raw.futVisits, 'Date', { p: 'Contact' }).rows) { const q = pid(x.p); if (q) (FV.get(q) || FV.set(q, []).get(q)).push(x.date); }
     for (const [p, r0] of G) {
       const r = r0.map((x, i) => [x, i]).sort((a, b) => (a[0].date < b[0].date ? -1 : a[0].date > b[0].date ? 1 : a[1] - b[1])).map((a) => a[0]);
       const o = r.map((x) => String(x.o || '').trim()), ci = o.findIndex((x) => x && !NC.test(x)), bi = o.findIndex((x) => BK.test(x));
       const at = r.find((x) => /alwarpet|thorai|others/i.test(x.c))?.c, cohort = ((c) => (c ? c.replace(/\s+/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()) : 'Not given'))([...r].reverse().find((x) => x.co)?.co?.trim()), lc = (L.get(p) || []).at(-1);
       const blr = /bangl|bangal/i.test(cohort) || lc?.city === 'Bangalore', centre = at && /alwarpet/i.test(at) ? 'Alwarpet' : at && /thorai/i.test(at) ? 'Thoraipakkam' : blr ? 'Bangalore' : at ? 'Others' : 'No centre yet';
       const booked = bi >= 0 ? r[bi].date : '', demos = r.filter((x, i) => BK.test(o[i])).map((x) => iso(x.e) || iso(x.w)).filter(Boolean).sort(), first = demos[0] || '', lastDemo = demos.at(-1) || '';
-      const v = booked ? (V.get(p) || []).find((y) => y.date >= booked) : null, done = r.some((x) => /completed/i.test(x.ds));
+      const fvd = (FV.get(p) || []).filter((y) => y >= booked).sort()[0], vv = booked ? (V.get(p) || []).find((y) => y.date >= booked) : null, v = vv || fvd ? { date: [vv?.date, fvd].filter(Boolean).sort()[0] } : null, done = r.some((x) => /completed/i.test(x.ds));
       const came = v?.date || '', show = !booked ? '' : came ? (first && came > new Date(Date.parse(first) + 864e5).toISOString().slice(0, 10) ? 'Came later' : 'On time') : done ? 'On time' : lastDemo && lastDemo >= today ? 'Upcoming' : 'No-show';
       const cnt = {}; for (const x of o) { const k = OUT[x] || 'other'; cnt[k] = (cnt[k] || 0) + 1; }
       const callers = {}; for (const x of r) if (x.cl) callers[x.cl.trim()] = (callers[x.cl.trim()] || 0) + 1;
       const caller = Object.entries(callers).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Not given';
-      d.intel.push({ centre, cohort, caller, from: r[0].date, to: r.at(-1).date, calls: r.length, conn: o.filter((x) => x && !NC.test(x)).length, toConnect: ci >= 0 ? ci + 1 : null, booked, toBook: bi >= 0 ? bi + 1 : null, talksToBook: bi >= 0 ? o.slice(0, bi + 1).filter((x) => x && !NC.test(x)).length : null, resched: cnt.rs || 0, demo: first, lastDemo, came, show, last: o.at(-1) || 'Not given', n: cnt });
+      IP.set(p, { cohort, show }); d.intel.push({ centre, cohort, caller, from: r[0].date, to: r.at(-1).date, calls: r.length, conn: o.filter((x) => x && !NC.test(x)).length, toConnect: ci >= 0 ? ci + 1 : null, booked, toBook: bi >= 0 ? bi + 1 : null, talksToBook: bi >= 0 ? o.slice(0, bi + 1).filter((x) => x && !NC.test(x)).length : null, resched: cnt.rs || 0, demo: first, lastDemo, came, show, last: o.at(-1) || 'Not given', n: cnt });
       for (let i = 0; i < r.length; i++) { const k = r[i].date + '|' + centre + '|' + cohort + '|' + (o[i] || 'Not given') + '|' + caller; days.set(k, (days.get(k) || 0) + 1); }
     }
     d.intelDays = [...days].map(([k, n]) => { const [date, centre, cohort, outcome, caller] = k.split('|'); return { date, centre, cohort, outcome, caller, n }; });
@@ -107,6 +107,7 @@ export function normalize(raw, { names = false, today, pack = false } = {}) {
     const vs = (p && V.get(p)) || [], v = vs.filter((y) => near(y.date) <= 7).sort((a, b) => (a.centre === centre) - (b.centre === centre) || near(b.date) - near(a.date)).at(-1);
     const sale = p ? (S.get(p) || []).find((y) => y.date >= (v && v.date < x.date ? v.date : x.date)) : null, lead = p ? (L.get(p) || []).filter((y) => y.course !== 'Not filled').at(-1) : null;
     const o = { date: x.date, pid: p, centre, city: cityOf(centre), found: !!v, seen: v?.date || '', course: v?.course && v.course !== 'Not filled' ? v.course : lead?.course || sale?.course || 'Not filled', age: v?.age || 'Not filled', source: v?.source || 'Not filled', kind: v?.kind || 'Not filled', demo: v ? v.demo : null, sold: !!sale, soldOn: sale?.date || '', amount: sale?.amount || 0, soldCourse: sale?.course || '' };
+    const il = p && typeof IP !== 'undefined' ? IP.get(p) : null; if (il) o.cohort = il.cohort; o.called = !!il;
     if (names) o.name = String(x.n || '').trim(); d.futVisits.push(o);
   }
   for (const s of d.sales) { // which channel brought the student: their visit first, then their lead
