@@ -1,3 +1,4 @@
+import { unpackRows } from './normalize.js';
 // Where the things you type are kept: private storage in the preview, your Google Sheet on the live site.
 export const KINDS = ['campaigns', 'content', 'changes', 'creatives', 'posts', 'events', 'todos'];
 export async function openStore(onRows, onState) {
@@ -15,5 +16,7 @@ export async function loadData() {
   if (import.meta.env?.MODE === 'preview') return (await import('./snapshot.json')).default;
   const r = await fetch('/api/data', { cache: 'no-store' });
   if (!r.ok) throw Object.assign(new Error('data'), { status: r.status });
-  return { ...(await r.json()), live: true };
+  const d = await r.json();
+  for (const k of ['intel', 'intelDays']) if (d[k]) d[k] = unpackRows(d[k]);
+  return { ...d, live: true };
 }

@@ -31,7 +31,10 @@ const visitChannel = (x) => (/meta|insta|facebook/i.test(x) ? 'Meta' : /google|y
 const src = (x) => { const s = String(x || '').trim(); return !s || /^\d/.test(s) ? 'Not filled' : s === 'webflow' ? 'Website' : s; };
 const cityFromName = (s) => (/bangalore|whitefield|bengaluru/i.test(s) ? 'Bangalore' : 'Chennai');
 
-export function normalize(raw, { names = false, today } = {}) {
+// Big tables travel as column lists with repeated words stored once; unpackRows turns them back into objects.
+export function packRows(rows) { const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))], words = [], at = new Map(); const w = (v) => { if (!at.has(v)) { at.set(v, words.length); words.push(v); } return at.get(v); }; return { packed: 1, keys, words, rows: rows.map((r) => keys.map((k) => (typeof r[k] === 'string' ? w(r[k]) : r[k] && typeof r[k] === 'object' ? r[k] : r[k] == null ? null : typeof r[k] === 'number' ? -1 - r[k] : r[k]))) }; }
+export function unpackRows(p) { if (!p || !p.packed) return p; return p.rows.map((r) => { const o = {}; p.keys.forEach((k, i) => { const v = r[i]; o[k] = v == null ? null : typeof v === 'object' ? v : v < 0 ? -1 - v : p.words[v]; }); return o; }); }
+export function normalize(raw, { names = false, today, pack = false } = {}) {
   const ids = new Map(), pid = (x) => { const p = phone(x); if (!p) return null; if (!ids.has(p)) ids.set(p, ids.size + 1); return ids.get(p); };
   const d = { leads: [], meta: [], google: [], ads: [], visits: [], sales: [], appts: [], calls: [], futVisits: [], problems: [] };
   const get = (k, dateCol, cols) => { const t = table(raw[k], dateCol, cols); if (t.missing.length) d.problems.push(`${k}: ${t.missing.join(', ')}`); return t.rows; };
@@ -78,7 +81,9 @@ export function normalize(raw, { names = false, today } = {}) {
     const t = table(raw.intel, 'entrydate', { p: 'Mobile', o: 'outcome', co: ['Updated Cohort', 'cohort'], c: 'Center Name', w: 'Demo Visit Date and Time', e: 'Demo Date', cl: 'Caller Name', ds: 'Demo Status' });
     const need = t.missing.filter((m) => ['Mobile', 'outcome', 'entrydate'].includes(m)); if (need.length) d.problems.push('intel: ' + need.join(', '));
     const NC = /^(not connected|voicemail)$/i, BK = /^demo visit (booked|rescheduled)$/i, OUT = { 'Not Connected': 'nc', Voicemail: 'vm', 'Busy or Improper Response': 'busy', 'Not Interested': 'ni', 'Schedule Call Back': 'cb', 'Demo Visit Booked': 'bk', 'Demo Visit Rescheduled': 'rs', 'Visit Already Scheduled or Done': 'vd' };
-    const days = new Map(), G = new Map();
+    const days = new Map(), G = new Map(), ds = t.rows.map((x) => x.date).sort(), mid = Date.parse(ds[Math.floor(ds.length / 2)] || '2026-01-01');
+    const fix = (dt) => { if (Math.abs(Date.parse(dt) - mid) < 100 * 864e5) return dt; const [y, m, dd] = dt.split('-'), sw = `${y}-${dd}-${m}`; return +dd <= 12 && Math.abs(Date.parse(sw) - mid) < 100 * 864e5 ? sw : dt; };
+    for (const x of t.rows) x.date = fix(x.date);
     for (const x of t.rows) { const p = pid(x.p); if (!p) continue; (G.get(p) || G.set(p, []).get(p)).push(x); }
     d.intel = [];
     for (const [p, r0] of G) {
@@ -116,5 +121,6 @@ export function normalize(raw, { names = false, today } = {}) {
   d.byCentre = {};
   for (const k of ['visits', 'sales', 'appts']) for (const c of C) d.byCentre[k + c] = d[k].filter((r) => r.centre === c).reduce((m, r) => (r.date > m ? r.date : m), '');
   d.visits.sort((a, b) => (a.date < b.date ? 1 : -1));
+  if (pack) { if (d.intel) d.intel = packRows(d.intel); if (d.intelDays) d.intelDays = packRows(d.intelDays); }
   return d;
 }
