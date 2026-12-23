@@ -8,6 +8,7 @@ import { watch } from './watch.js';
 import { course as courseOf } from './normalize.js';
 import { HOLIDAYS } from './holidays.js';
 import { answer, metaAnswer } from './ask.js';
+import { smartAnswer } from './smart.js';
 
 /* 1. Ask */
 const TRY = ['How are we doing this month compared with last month?', 'Which ad has the lowest cost per lead this month?', 'What is the cost per conversion in Bangalore?', 'Which centre has the most visits this month?'];
@@ -15,7 +16,7 @@ export function Ask({ data, t, db, f, log, setLog, compare }) {
   const [q, setQ] = useState(''), [busy, setBusy] = useState(false);
   const ask = async (s) => {
     const x = s.trim(); if (!x || busy) return; setBusy(true); setQ('');
-    let a; try { a = await askAI(x, data, f, log); } catch (e) { a = { ...answer(x, data, f.compare !== 'none'), note: e?.code === 'rate_limited' ? 'The AI has reached a usage limit, so this is a simple lookup.' : 'The AI was not available, so this is a simple lookup.' }; if (a.rows) a.tables = [{ head: a.head, rows: a.rows }]; }
+    let a; try { a = await askAI(x, data, f, log); } catch (e) { const sm = smartAnswer(x, data, f); a = { text: sm.text, tables: (sm.tables || []).map((y) => ({ sub: y.title, head: y.head, rows: y.rows })), note: e?.code === 'rate_limited' ? 'The AI has reached a usage limit, so this is a simple lookup.' : 'Worked out from your dashboard data, without the AI.' }; }
     setLog((l) => [{ q: x, a }, ...l]); setBusy(false);
   };
   return <><section className="askbox"><h1>What would you like to know?</h1><p>Ask about any number in the dashboard, in your own words.</p>

@@ -114,7 +114,7 @@ Answer in two to six short plain sentences, no markdown or headings, direct answ
 
 // Report generator: the AI looks through everything the dashboard holds and writes the report; every figure comes from a look-up.
 const inP = (x, a, b) => x && x >= a && x <= b;
-function intelSummary(d, { from, to, by = 'cohort', centre, cohort } = {}) {
+export function intelSummary(d, { from, to, by = 'cohort', centre, cohort } = {}) {
   const L = (d.intel || []).filter((x) => (!centre || x.centre === centre) && (!cohort || x.cohort === cohort));
   const called = L.filter((x) => x.from <= to && x.to >= from), groups = by === 'total' ? [['All', called]] : [...group(called, by)];
   const r1 = (n) => (n == null ? null : Math.round(n * 100) / 100), avg = (a, k) => { const v = a.map((x) => x[k]).filter((y) => y != null); return v.length ? r1(v.reduce((s, y) => s + y, 0) / v.length) : null; };
@@ -123,7 +123,7 @@ function intelSummary(d, { from, to, by = 'cohort', centre, cohort } = {}) {
     return { name, leads_called: x.length, ever_picked_up: x.filter((y) => y.toConnect).length, avg_calls_to_first_pickup: avg(x, 'toConnect'), booked_in_dates: bk.length, avg_calls_to_book: avg(bk, 'toBook'), avg_conversations_to_book: avg(bk, 'talksToBook'), avg_calls_from_first_pickup_to_booking: avg(bk, 'afterPick'), avg_reschedules: avg(bk, 'resched'), demos_due: due.length, came_of_due: cameDue.length, came_after_no_show: due.filter((y) => y.show === 'Came later').length, no_show: due.filter((y) => y.show === 'No-show').length, called_booked_and_came_in_dates: same, said_not_interested: x.filter((y) => y.n?.ni).length, busy: x.filter((y) => y.n?.busy).length }; });
   return { from, to, by, rows };
 }
-function futVisitSummary(d, { from, to, by = 'centre' } = {}) {
+export function futVisitSummary(d, { from, to, by = 'centre' } = {}) {
   const v = (d.futVisits || []).filter((x) => inP(x.date, from, to)), g = by === 'total' ? [['All', v]] : [...group(v, by)];
   return { from, to, by, rows: g.map(([name, x]) => ({ name, futwork_visits: x.length, found_in_visit_sheet: x.filter((y) => y.found).length, converted: x.filter((y) => y.sold).length, collections: x.reduce((s, y) => s + (y.amount || 0), 0), booked_in_these_dates: x.filter((y) => inP(y.booked, from, to)).length, booked_earlier: x.filter((y) => y.booked && y.booked < from).length })) };
 }

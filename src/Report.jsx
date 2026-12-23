@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Download, FileText, Printer, Sparkles, Trash2 } from 'lucide-react';
 import { aiReady, askReport } from './ai.js';
+import { smartReport } from './smart.js';
 import { cleanSlide, fill } from './query.js';
 import { Bars, Chart, Empty } from './ui.jsx';
 
@@ -52,7 +53,8 @@ export function ReportMaker({ data, f, centre }) {
     if (await aiReady()) {
       try { const o = await askReport(x, data, f); const lines = o.text.split(/\n/); const title = lines[0].replace(/^#+\s*/, '').trim(); setRep({ ask: x, ai: true, title, text: lines.slice(1).join('\n').trim(), tables: o.tables }); setBusy(false); return; }
       catch (e) { setNote(e?.code === 'rate_limited' ? 'The AI has reached a usage limit, so this report was built from your words without it.' : 'The AI could not answer just now, so this report was built from your words without it.'); }
-    } else setNote('The AI is not connected on this site yet, so this report is built from the words you used.');
+    } else setNote('');
+    if (!TEMPLATES.includes(x)) { const o = smartReport(x, data, f); setRep({ ask: x, ai: true, local: true, title: o.title, text: o.text, tables: o.tables, sub: o.sub }); setBusy(false); return; }
     const plan = planLocal(x);
     setRep({ ask: x, title: plan.title, slides: plan.slides, dates: plan.dates || null, centre: plan.centre || null }); setBusy(false);
   };
@@ -69,7 +71,7 @@ export function ReportMaker({ data, f, centre }) {
     {busy && <p className="hint">Putting your report together…</p>}{note && <p className="note">{note}</p>}
     {!rep ? <Empty>Your report will appear here. Turn on Compare above to show the change against the period before.</Empty> : <article className="report">
       <div className="rbar noprint"><span className="hint">Asked for: “{rep.ask}”</span><div><button className="ghost" onClick={() => window.print()}><Printer size={17} /> Print or save as PDF</button><button className="ghost" onClick={save}><Download size={17} /> Download for Excel</button><button className="ghost" onClick={() => setRep(null)}><Trash2 size={17} /> Clear</button></div></div>
-      <header className="rhead"><FileText size={22} aria-hidden="true" /><div><h2 contentEditable suppressContentEditableWarning onBlur={(e) => setRep((r) => ({ ...r, title: e.target.innerText.trim() || r.title }))}>{rep.title}</h2><p>Artium Academy{sub ? ' · ' + sub : ''}{rep.ai ? ' · written by AI from your data' : ''}</p></div></header>
+      <header className="rhead"><FileText size={22} aria-hidden="true" /><div><h2 contentEditable suppressContentEditableWarning onBlur={(e) => setRep((r) => ({ ...r, title: e.target.innerText.trim() || r.title }))}>{rep.title}</h2><p>Artium Academy{(rep.sub || sub) ? ' · ' + (rep.sub || sub) : ''}{rep.ai && !rep.local ? ' · written by AI from your data' : ''}</p></div></header>
       {rep.ai && <AiBody text={rep.text} tables={rep.tables} />}
       {facts.length > 0 && <section className="rsec"><h3>Key points</h3><ul>{facts.map((x, i) => <li key={i}>{x}</li>)}</ul></section>}
       {parts.map((p, i) => p && <section className="rsec" key={i}><div className="rsh"><h3>{p.title}</h3><span className="noprint"><button className="icon" aria-label="Move up" disabled={!i} onClick={() => move(i, -1)}><ArrowUp size={16} /></button><button className="icon" aria-label="Move down" disabled={i === parts.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button><button className="icon" aria-label="Remove section" onClick={() => drop(i)}><Trash2 size={16} /></button></span></div>
