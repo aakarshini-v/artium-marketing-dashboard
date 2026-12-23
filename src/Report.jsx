@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Download, FileText, Printer, Sparkles, Trash2 } from 'lucide-react';
-import { aiReady, planDeck } from './ai.js';
+import { aiReady, askReport } from './ai.js';
 import { cleanSlide, fill } from './query.js';
 import { Bars, Chart, Empty } from './ui.jsx';
 
@@ -35,6 +35,13 @@ function findings(parts) {
   for (const p of parts) if (p.rows?.length > 1 && p.head?.length > 1 && /^(Course|Campaign|Ad|Ad set|Placement|Source|Channel)$/.test(p.head[0])) out.push([0, `${p.title}: ${p.rows[0][0]} is top on ${p.head[1].toLowerCase()} (${p.rows[0][1]}).`]);
   return out.sort((a, b) => b[0] - a[0]).slice(0, 6).map((x) => x[1]);
 }
+function AiBody({ text, tables }) {
+  const blocks = []; let cur = null;
+  for (const l of text.split('\n')) { const h = /^#{1,3}\s+(.*)/.exec(l); if (h) { cur = { h: h[1], lines: [] }; blocks.push(cur); } else if (l.trim()) { if (!cur) { cur = { h: '', lines: [] }; blocks.push(cur); } cur.lines.push(l.trim()); } }
+  const md = (t) => t.split(/(\*\*[^*]+\*\*)/).map((x, i) => (/^\*\*/.test(x) ? <b key={i}>{x.slice(2, -2)}</b> : x));
+  return <>{blocks.map((b, i) => <section className="rsec" key={i}>{b.h && <h3>{b.h}</h3>}{b.lines.some((l) => /^[-•*] /.test(l)) ? <ul>{b.lines.map((l, k) => <li key={k}>{md(l.replace(/^[-•*] /, ''))}</li>)}</ul> : b.lines.map((l, k) => <p key={k}>{md(l)}</p>)}</section>)}
+    {tables?.length > 0 && <section className="rsec"><h3>Numbers used</h3>{tables.map((t, i) => <details key={i} open={i < 2}><summary>{t.title}</summary><div className="scroll"><table><thead><tr>{t.head.map((h, k) => <th key={k} className={k ? 'n' : ''}>{String(h).replace(/_/g, ' ')}</th>)}</tr></thead><tbody>{t.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className={j ? 'n' : 'wide'}>{c == null ? '–' : typeof c === 'number' && !Number.isInteger(c) ? c.toFixed(2) : String(c)}</td>)}</tr>)}</tbody></table></div></details>)}</section>}</>;
+}
 const csvOf = (title, parts) => [title, '', ...parts.flatMap((p) => [p.title, ...(p.stats ? p.stats.map((s) => [s.label, s.v, s.was || '']) : [p.head, ...(p.rows || []), ...(p.foot ? [p.foot] : [])]).map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')), ''])].join('\n');
 
 export function ReportMaker({ data, f, centre }) {
@@ -42,16 +49,18 @@ export function ReportMaker({ data, f, centre }) {
   useEffect(() => { try { rep ? localStorage.setItem('artium-report', JSON.stringify(rep)) : localStorage.removeItem('artium-report'); } catch {} }, [rep]);
   const make = async (text) => {
     const x = text.trim(); if (!x || busy) return; setBusy(true); setNote(''); setQ('');
-    let plan = null;
-    if (await aiReady()) { try { const o = await planDeck(`Make a written report, not slides, for: ${x}. Use tables, stats and charts; no cover or text slides.`, []); if (o.slides.length) plan = { title: x.replace(/^(make|create|give|generate)( me)?( a| an)?\s*/i, '').replace(/^\w/, (c) => c.toUpperCase()), slides: o.slides.filter((s) => s.layout !== 'cover'), dates: o.dates, centre: o.centre }; } catch {} }
-    if (!plan) plan = planLocal(x);
+    if (await aiReady()) {
+      try { const o = await askReport(x, data, f); const lines = o.text.split(/\n/); const title = lines[0].replace(/^#+\s*/, '').trim(); setRep({ ask: x, ai: true, title, text: lines.slice(1).join('\n').trim(), tables: o.tables }); setBusy(false); return; }
+      catch (e) { setNote(e?.code === 'rate_limited' ? 'The AI has reached a usage limit, so this report was built from your words without it.' : 'The AI could not answer just now, so this report was built from your words without it.'); }
+    } else setNote('The AI is not connected on this site yet, so this report is built from the words you used.');
+    const plan = planLocal(x);
     setRep({ ask: x, title: plan.title, slides: plan.slides, dates: plan.dates || null, centre: plan.centre || null }); setBusy(false);
   };
   const ff = { ...f, ...(rep?.dates || {}), centre: rep?.centre || centre };
-  const parts = rep ? rep.slides.map((s) => { try { return fill({ ...s, centre: ff.centre }, data, ff); } catch { return null; } }) : [];
+  const parts = rep && !rep.ai ? rep.slides.map((s) => { try { return fill({ ...s, centre: ff.centre }, data, ff); } catch { return null; } }) : [];
   const move = (i, d) => setRep((r) => { const s = [...r.slides], [x] = s.splice(i, 1); s.splice(i + d, 0, x); return { ...r, slides: s }; });
   const drop = (i) => setRep((r) => ({ ...r, slides: r.slides.filter((_, k) => k !== i) }));
-  const save = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csvOf(rep.title, parts.filter(Boolean))], { type: 'text/csv' })); a.download = `${rep.title.replace(/[^\w ]+/g, '').trim() || 'Report'}.csv`; a.click(); };
+  const save = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + (rep.ai ? [rep.title, '', rep.text, '', ...(rep.tables || []).flatMap((t) => [t.title, ...[t.head, ...t.rows].map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')), ''])].join('\n') : csvOf(rep.title, parts.filter(Boolean)))], { type: 'text/csv' })); a.download = `${rep.title.replace(/[^\w ]+/g, '').trim() || 'Report'}.csv`; a.click(); };
   const sub = parts.find((p) => p?.sub)?.sub || '', facts = findings(parts.filter(Boolean));
   return <>
     <section className="askbox noprint"><h1>What report do you need?</h1><p>Describe it in your own words. It uses the dates, centre and Compare setting above unless you name others.</p>
@@ -60,7 +69,8 @@ export function ReportMaker({ data, f, centre }) {
     {busy && <p className="hint">Putting your report together…</p>}{note && <p className="note">{note}</p>}
     {!rep ? <Empty>Your report will appear here. Turn on Compare above to show the change against the period before.</Empty> : <article className="report">
       <div className="rbar noprint"><span className="hint">Asked for: “{rep.ask}”</span><div><button className="ghost" onClick={() => window.print()}><Printer size={17} /> Print or save as PDF</button><button className="ghost" onClick={save}><Download size={17} /> Download for Excel</button><button className="ghost" onClick={() => setRep(null)}><Trash2 size={17} /> Clear</button></div></div>
-      <header className="rhead"><FileText size={22} aria-hidden="true" /><div><h2 contentEditable suppressContentEditableWarning onBlur={(e) => setRep((r) => ({ ...r, title: e.target.innerText.trim() || r.title }))}>{rep.title}</h2><p>Artium Academy · {sub}</p></div></header>
+      <header className="rhead"><FileText size={22} aria-hidden="true" /><div><h2 contentEditable suppressContentEditableWarning onBlur={(e) => setRep((r) => ({ ...r, title: e.target.innerText.trim() || r.title }))}>{rep.title}</h2><p>Artium Academy{sub ? ' · ' + sub : ''}{rep.ai ? ' · written by AI from your data' : ''}</p></div></header>
+      {rep.ai && <AiBody text={rep.text} tables={rep.tables} />}
       {facts.length > 0 && <section className="rsec"><h3>Key points</h3><ul>{facts.map((x, i) => <li key={i}>{x}</li>)}</ul></section>}
       {parts.map((p, i) => p && <section className="rsec" key={i}><div className="rsh"><h3>{p.title}</h3><span className="noprint"><button className="icon" aria-label="Move up" disabled={!i} onClick={() => move(i, -1)}><ArrowUp size={16} /></button><button className="icon" aria-label="Move down" disabled={i === parts.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button><button className="icon" aria-label="Remove section" onClick={() => drop(i)}><Trash2 size={16} /></button></span></div>
         {p.sub && p.kind !== 'stats' && <p className="hint">{p.sub}</p>}

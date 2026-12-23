@@ -97,7 +97,7 @@ export function normalize(raw, { names = false, today, pack = false } = {}) {
       const cnt = {}; for (const x of o) { const k = OUT[x] || 'other'; cnt[k] = (cnt[k] || 0) + 1; }
       const callers = {}; for (const x of r) if (x.cl) callers[x.cl.trim()] = (callers[x.cl.trim()] || 0) + 1;
       const caller = Object.entries(callers).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Not given';
-      IP.set(p, { cohort, show }); d.intel.push({ centre, cohort, caller, from: r[0].date, to: r.at(-1).date, calls: r.length, conn: o.filter((x) => x && !NC.test(x)).length, toConnect: ci >= 0 ? ci + 1 : null, booked, toBook: bi >= 0 ? bi + 1 : null, talksToBook: bi >= 0 ? o.slice(0, bi + 1).filter((x) => x && !NC.test(x)).length : null, resched: cnt.rs || 0, demo: first, lastDemo, came, show, last: o.at(-1) || 'Not given', n: cnt });
+      IP.set(p, { cohort, show, booked, from: r[0].date }); d.intel.push({ centre, cohort, caller, from: r[0].date, to: r.at(-1).date, calls: r.length, conn: o.filter((x) => x && !NC.test(x)).length, toConnect: ci >= 0 ? ci + 1 : null, booked, toBook: bi >= 0 ? bi + 1 : null, talksToBook: bi >= 0 ? o.slice(0, bi + 1).filter((x) => x && !NC.test(x)).length : null, resched: cnt.rs || 0, demo: first, lastDemo, came, show, last: o.at(-1) || 'Not given', n: cnt });
       for (let i = 0; i < r.length; i++) { const k = r[i].date + '|' + centre + '|' + cohort + '|' + (o[i] || 'Not given') + '|' + caller; days.set(k, (days.get(k) || 0) + 1); }
     }
     d.intelDays = [...days].map(([k, n]) => { const [date, centre, cohort, outcome, caller] = k.split('|'); return { date, centre, cohort, outcome, caller, n }; });
@@ -107,7 +107,7 @@ export function normalize(raw, { names = false, today, pack = false } = {}) {
     const vs = (p && V.get(p)) || [], v = vs.filter((y) => near(y.date) <= 7).sort((a, b) => (a.centre === centre) - (b.centre === centre) || near(b.date) - near(a.date)).at(-1);
     const sale = p ? (S.get(p) || []).find((y) => y.date >= (v && v.date < x.date ? v.date : x.date)) : null, lead = p ? (L.get(p) || []).filter((y) => y.course !== 'Not filled').at(-1) : null;
     const o = { date: x.date, pid: p, centre, city: cityOf(centre), found: !!v, seen: v?.date || '', course: v?.course && v.course !== 'Not filled' ? v.course : lead?.course || sale?.course || 'Not filled', age: v?.age || 'Not filled', source: v?.source || 'Not filled', kind: v?.kind || 'Not filled', demo: v ? v.demo : null, sold: !!sale, soldOn: sale?.date || '', amount: sale?.amount || 0, soldCourse: sale?.course || '' };
-    const il = p && typeof IP !== 'undefined' ? IP.get(p) : null; if (il) o.cohort = il.cohort; o.called = !!il;
+    const il = p && typeof IP !== 'undefined' ? IP.get(p) : null; if (il) { o.cohort = il.cohort; o.booked = il.booked || ''; o.calledFrom = il.from; } o.called = !!il;
     if (names) o.name = String(x.n || '').trim(); d.futVisits.push(o);
   }
   for (const s of d.sales) { // which channel brought the student: their visit first, then their lead

@@ -28,7 +28,30 @@ Rules:
 - When a current deck is given, apply her change and return the whole deck, leaving other slides exactly as they are.
 - "message" is one or two plain sentences to her, without figures.
 Courses: ${COURSES.join(', ')}.`;
-export const aiReady = async () => { try { return window.claude?.use ? await window.claude.use('sample') : null; } catch { return null; } };
+// The AI: inside Claude it is the artifact's own; on the live site it goes through /api/ai once a key is set in Vercel.
+let live;
+function liveAI() {
+  const call = async (msgs, { tools = [], signal } = {}) => {
+    let messages = msgs.map((m) => ({ role: m.role, content: m.content }));
+    for (let i = 0; i < 10; i++) {
+      const r = await fetch('/api/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, signal, body: JSON.stringify({ messages, max_tokens: 4000, tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema })) }) });
+      if (r.status === 429) throw { code: 'rate_limited' };
+      if (!r.ok) throw { code: 'ai_error' };
+      const j = await r.json(), uses = (j.content || []).filter((c) => c.type === 'tool_use');
+      if (!uses.length) return { text: (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n') };
+      const results = await Promise.all(uses.map(async (u) => { const t = tools.find((x) => x.name === u.name); let out; try { out = t ? await t.execute(u.input) : { error: 'unknown tool' }; } catch (e) { out = { error: String(e?.message || e) }; } return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(out).slice(0, 30000) }; }));
+      messages = [...messages, { role: 'assistant', content: j.content }, { role: 'user', content: results }];
+    }
+    return { text: 'That took too many look-ups. Try a narrower question.' };
+  };
+  call.json = async (prompt, { signal } = {}) => { const o = await call([{ role: 'user', content: prompt + '\n\nReply with the JSON only.' }], { signal }); const m = o.text.match(/\{[\s\S]*\}/); return m ? JSON.parse(m[0]) : null; };
+  return call;
+}
+export const aiReady = async () => {
+  try { if (window.claude?.use) return await window.claude.use('sample'); } catch { return null; }
+  if (live === undefined) live = fetch('/api/ai').then((r) => (r.ok ? r.json() : {})).then((j) => (j.ready ? liveAI() : null)).catch(() => null);
+  return live;
+};
 export async function planDeck(request, current, signal) {
   const ai = await aiReady();
   if (!ai) throw { code: 'not_granted' };
@@ -87,4 +110,46 @@ Answer in two to six short plain sentences, no markdown or headings, direct answ
   const msgs = [{ role: 'user', content: sys + '\n\nReply "Ready".' }, { role: 'assistant', content: 'Ready' }, ...history.slice(0, 4).reverse().flatMap((h) => (h.a?.text ? [{ role: 'user', content: h.q }, { role: 'assistant', content: h.a.text }] : [])), { role: 'user', content: question }];
   const out = await ai(msgs, { tools, signal });
   return { text: out.text.trim(), tables: used.slice(-2) };
+}
+
+// Report generator: the AI looks through everything the dashboard holds and writes the report; every figure comes from a look-up.
+const inP = (x, a, b) => x && x >= a && x <= b;
+function intelSummary(d, { from, to, by = 'cohort', centre, cohort } = {}) {
+  const L = (d.intel || []).filter((x) => (!centre || x.centre === centre) && (!cohort || x.cohort === cohort));
+  const called = L.filter((x) => x.from <= to && x.to >= from), groups = by === 'total' ? [['All', called]] : [...group(called, by)];
+  const r1 = (n) => (n == null ? null : Math.round(n * 100) / 100), avg = (a, k) => { const v = a.map((x) => x[k]).filter((y) => y != null); return v.length ? r1(v.reduce((s, y) => s + y, 0) / v.length) : null; };
+  const rows = groups.map(([name, x]) => { const bk = x.filter((y) => inP(y.booked, from, to)), due = L.filter((y) => (by === 'total' || y[by] === name) && inP(y.demo, from, to) && y.show && y.show !== 'Upcoming'), cameDue = due.filter((y) => y.show === 'On time' || y.show === 'Came later');
+    const same = x.filter((y) => inP(y.from, from, to) && inP(y.booked, from, to) && inP(y.came, from, to)).length;
+    return { name, leads_called: x.length, ever_picked_up: x.filter((y) => y.toConnect).length, avg_calls_to_first_pickup: avg(x, 'toConnect'), booked_in_dates: bk.length, avg_calls_to_book: avg(bk, 'toBook'), avg_conversations_to_book: avg(bk, 'talksToBook'), avg_reschedules: avg(bk, 'resched'), demos_due: due.length, came_of_due: cameDue.length, came_after_no_show: due.filter((y) => y.show === 'Came later').length, no_show: due.filter((y) => y.show === 'No-show').length, called_booked_and_came_in_dates: same, said_not_interested: x.filter((y) => y.n?.ni).length, busy: x.filter((y) => y.n?.busy).length }; });
+  return { from, to, by, rows };
+}
+function futVisitSummary(d, { from, to, by = 'centre' } = {}) {
+  const v = (d.futVisits || []).filter((x) => inP(x.date, from, to)), g = by === 'total' ? [['All', v]] : [...group(v, by)];
+  return { from, to, by, rows: g.map(([name, x]) => ({ name, futwork_visits: x.length, found_in_visit_sheet: x.filter((y) => y.found).length, converted: x.filter((y) => y.sold).length, collections: x.reduce((s, y) => s + (y.amount || 0), 0), booked_in_these_dates: x.filter((y) => inP(y.booked, from, to)).length, booked_earlier: x.filter((y) => y.booked && y.booked < from).length })) };
+}
+export async function askReport(question, d, f, signal) {
+  const ai = await aiReady();
+  if (!ai) throw { code: 'not_granted' };
+  const t = today(), used = [], c = d.cover, dsch = { from: { type: 'string', description: 'YYYY-MM-DD' }, to: { type: 'string', description: 'YYYY-MM-DD' } };
+  const okD = (x) => (/^20\d\d-\d\d-\d\d$/.test(x || '') ? x : null), rng = (i) => ({ from: okD(i.from) || t.slice(0, 8) + '01', to: okD(i.to) || t });
+  const tab = (title, head, rows) => used.push({ title, head, rows });
+  const tools = [
+    { name: 'get_numbers', description: 'Marketing numbers: spend, leads, CPL, visits, conversions, collections, costs, Meta ad metrics, Futwork bookings. Up to 7 metrics with one split. Dates in "dates". A dash means not covered.', inputSchema: { type: 'object', properties: { metrics: { type: 'array', items: { type: 'string', enum: Object.keys(METRICS) } }, by: { type: 'string', enum: Object.keys(SPLITS) }, centre: { type: 'string', enum: VIEWS }, compare: { type: 'boolean' }, dates: { type: 'object', properties: { preset: { type: 'string', enum: PRESETS.map((p) => p[0]).filter((p) => p !== 'custom') }, ...dsch, compare: { type: 'string', enum: ['prev', 'year', 'none'] } } } }, required: ['metrics', 'by'] }, execute(input) {
+      const s = cleanSlide({ ...input, layout: 'table', title: (input.metrics || []).map((m) => METRICS[m]?.t).filter(Boolean).join(', ') + (input.by && input.by !== 'total' ? ' by ' + SPLITS[input.by].toLowerCase() : '') });
+      if (!s) return { error: 'That metric cannot be split that way. Allowed: ' + (input.metrics || []).map((m) => `${m}: ${METRICS[m]?.by.join(', ')}`).join('; ') };
+      const x = fill({ ...s, centre: s.centre || 'All centres' }, d, { ...f, preset: 'month', compare: input.compare ? 'prev' : 'none' }); used.push({ title: s.title + (x.sub ? ` (${x.sub})` : ''), head: x.head, rows: x.foot ? [...x.rows, x.foot] : x.rows });
+      return { period: x.sub, columns: x.head, rows: x.rows, total: x.foot || null };
+    } },
+    { name: 'get_ads', description: 'Meta ads, ad by ad: spend, leads, CPL, impressions, link clicks, CTR, CPC, CPM, frequency, hook and hold rate. Group by campaign, adset, ad, placement, city or date.', inputSchema: { type: 'object', properties: { ...dsch, city: { type: 'string', enum: ['Chennai', 'Bangalore'] }, by: { type: 'string', enum: ['campaign', 'adset', 'ad', 'placement', 'city', 'date'] }, contains: { type: 'string' } } }, execute(i) { const x = adTable(d, i); tab(`Meta ads by ${x.by}, ${x.from} to ${x.to}`, ['Name', 'Spend', 'Leads', 'CPL', 'CTR %', 'CPM'], [...x.rows, x.total].map((y) => [y.name, y.spend, y.leads, y.cpl, y.ctr_pct, y.cpm])); return x; } },
+    { name: 'get_futwork_calls', description: 'Futwork calling agency, from the call log: leads called, pick-up, calls to first pick-up, bookings, calls and conversations to book, reschedules, demos due, came, no-show, came after a no-show, not interested, busy, and the apple-to-apple count (called, booked and came all in the dates). Group by cohort, centre, caller or total.', inputSchema: { type: 'object', properties: { ...dsch, by: { type: 'string', enum: ['cohort', 'centre', 'caller', 'total'] }, centre: { type: 'string', enum: ['Alwarpet', 'Thoraipakkam', 'Bangalore', 'Others', 'No centre yet'] }, cohort: { type: 'string' } } }, execute(i) { const x = intelSummary(d, { ...i, ...rng(i) }); if (x.rows[0]) tab(`Futwork calls by ${x.by}, ${x.from} to ${x.to}`, Object.keys(x.rows[0]), x.rows.map((r) => Object.values(r))); return x; } },
+    { name: 'get_futwork_visits', description: 'Visits that Futwork brought to the centres (the Futwork tab), matched to the visit sheets and Fresh Sales: visits, converted, collections, and whether they were booked in the dates or earlier. Group by centre, course, age or total.', inputSchema: { type: 'object', properties: { ...dsch, by: { type: 'string', enum: ['centre', 'course', 'age', 'total'] } } }, execute(i) { const x = futVisitSummary(d, { ...i, ...rng(i) }); if (x.rows[0]) tab(`Futwork visits by ${x.by}, ${x.from} to ${x.to}`, Object.keys(x.rows[0]), x.rows.map((r) => Object.values(r))); return x; } },
+  ];
+  const sys = `You write reports for the marketing lead of Artium, a music academy with centres at Alwarpet and Thoraipakkam (Chennai) and Bangalore. Use the tools to look through all the data that bears on her request, as many look-ups as you need, and never state a number you did not look up. You may work out sums, ratios and changes from looked-up figures.
+Metrics for get_numbers and their splits:
+${Object.entries(METRICS).map(([k, m]) => `${k} (${m.t}): ${m.by.join(', ')}`).join('\n')}
+Data covers: leads ${c.leads?.from} to ${c.leads?.to}; Meta spend to ${c.meta?.to}; Google spend to ${c.google?.to}; visits to ${c.visits?.to}; conversions to ${c.sales?.to}; ad-level metrics from ${c.adsFull?.from}; Futwork call log ${c.intelDays?.from} to ${c.intelDays?.to}; Futwork visits ${c.futVisits?.from} to ${c.futVisits?.to}. Teacher hiring is kept out of marketing numbers.
+Today is ${WD[dow(t)]} ${t}. If she names no dates, use this month so far. Compare with the period before only when she asks or when a change is the point of the report.
+Write the report as plain text: a one-line title on the first line, then sections, each starting with a line "## Heading", with short paragraphs or lines starting "- ". Lead with the answer to what she asked, then the supporting numbers, then what stands out (say when a sample is too small to judge). Numbers show what happened, not why; don't invent causes. Don't add recommendations unless she asks for them. Under 450 words.`;
+  const out = await ai([{ role: 'user', content: sys + '\n\nReply "Ready".' }, { role: 'assistant', content: 'Ready' }, { role: 'user', content: question }], { tools, signal });
+  return { text: out.text.trim(), tables: used };
 }
