@@ -97,7 +97,7 @@ export function normalize(raw, { names = false, today, pack = false } = {}) {
       const cnt = {}; for (const x of o) { const k = OUT[x] || 'other'; cnt[k] = (cnt[k] || 0) + 1; }
       const callers = {}; for (const x of r) if (x.cl) callers[x.cl.trim()] = (callers[x.cl.trim()] || 0) + 1;
       const caller = Object.entries(callers).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Not given';
-      IP.set(p, { cohort, show, booked, from: r[0].date }); d.intel.push({ centre, cohort, caller, from: r[0].date, to: r.at(-1).date, calls: r.length, conn: o.filter((x) => x && !NC.test(x)).length, toConnect: ci >= 0 ? ci + 1 : null, booked, toBook: bi >= 0 ? bi + 1 : null, talksToBook: bi >= 0 ? o.slice(0, bi + 1).filter((x) => x && !NC.test(x)).length : null, resched: cnt.rs || 0, demo: first, lastDemo, came, show, last: o.at(-1) || 'Not given', n: cnt });
+      IP.set(p, { cohort, show, booked, from: r[0].date }); d.intel.push({ centre, cohort, caller, from: r[0].date, to: r.at(-1).date, calls: r.length, conn: o.filter((x) => x && !NC.test(x)).length, toConnect: ci >= 0 ? ci + 1 : null, booked, toBook: bi >= 0 ? bi + 1 : null, talksToBook: bi >= 0 ? o.slice(0, bi + 1).filter((x) => x && !NC.test(x)).length : null, afterPick: bi >= 0 && ci >= 0 && bi >= ci ? bi - ci + 1 : null, resched: cnt.rs || 0, demo: first, lastDemo, came, show, last: o.at(-1) || 'Not given', n: cnt });
       for (let i = 0; i < r.length; i++) { const k = r[i].date + '|' + centre + '|' + cohort + '|' + (o[i] || 'Not given') + '|' + caller; days.set(k, (days.get(k) || 0) + 1); }
     }
     d.intelDays = [...days].map(([k, n]) => { const [date, centre, cohort, outcome, caller] = k.split('|'); return { date, centre, cohort, outcome, caller, n }; });
