@@ -73,6 +73,30 @@ export function normalize(raw, { names = false, today } = {}) {
   for (const x of d.appts) if (!x.status) { x.course = 'Not filled'; x.status = x.demo >= today ? 'Upcoming' : 'Did not come'; }
   // Futwork visits listed in the Offline Daily Tracker, matched by phone to the centre visit and Fresh Sales sheets.
   const S = by(d.sales);
+  // Futwork intel: the full Futwork call log (one row per call), summed up lead by lead on the server so the browser gets little data.
+  if (raw.intel) {
+    const t = table(raw.intel, 'entrydate', { p: 'Mobile', o: 'outcome', co: ['Updated Cohort', 'cohort'], c: 'Center Name', w: 'Demo Visit Date and Time', e: 'Demo Date', cl: 'Caller Name', ds: 'Demo Status' });
+    const need = t.missing.filter((m) => ['Mobile', 'outcome', 'entrydate'].includes(m)); if (need.length) d.problems.push('intel: ' + need.join(', '));
+    const NC = /^(not connected|voicemail)$/i, BK = /^demo visit (booked|rescheduled)$/i, OUT = { 'Not Connected': 'nc', Voicemail: 'vm', 'Busy or Improper Response': 'busy', 'Not Interested': 'ni', 'Schedule Call Back': 'cb', 'Demo Visit Booked': 'bk', 'Demo Visit Rescheduled': 'rs', 'Visit Already Scheduled or Done': 'vd' };
+    const days = new Map(), G = new Map();
+    for (const x of t.rows) { const p = pid(x.p); if (!p) continue; (G.get(p) || G.set(p, []).get(p)).push(x); }
+    d.intel = [];
+    for (const [p, r0] of G) {
+      const r = r0.map((x, i) => [x, i]).sort((a, b) => (a[0].date < b[0].date ? -1 : a[0].date > b[0].date ? 1 : a[1] - b[1])).map((a) => a[0]);
+      const o = r.map((x) => String(x.o || '').trim()), ci = o.findIndex((x) => x && !NC.test(x)), bi = o.findIndex((x) => BK.test(x));
+      const at = r.find((x) => /alwarpet|thorai|others/i.test(x.c))?.c, cohort = [...r].reverse().find((x) => x.co)?.co?.trim() || 'Not given', lc = (L.get(p) || []).at(-1);
+      const centre = at ? (/alwarpet/i.test(at) ? 'Alwarpet' : /thorai/i.test(at) ? 'Thoraipakkam' : 'Others') : /bangl|bangal/i.test(cohort) || lc?.city === 'Bangalore' ? 'Bangalore' : 'No centre yet';
+      const booked = bi >= 0 ? r[bi].date : '', demos = r.filter((x, i) => BK.test(o[i])).map((x) => iso(x.e) || iso(x.w)).filter(Boolean).sort(), first = demos[0] || '', lastDemo = demos.at(-1) || '';
+      const v = booked ? (V.get(p) || []).find((y) => y.date >= booked) : null, done = r.some((x) => /completed/i.test(x.ds));
+      const came = v?.date || '', show = !booked ? '' : came ? (first && came > new Date(Date.parse(first) + 864e5).toISOString().slice(0, 10) ? 'Came later' : 'On time') : done ? 'On time' : lastDemo && lastDemo >= today ? 'Upcoming' : 'No-show';
+      const cnt = {}; for (const x of o) { const k = OUT[x] || 'other'; cnt[k] = (cnt[k] || 0) + 1; }
+      const callers = {}; for (const x of r) if (x.cl) callers[x.cl.trim()] = (callers[x.cl.trim()] || 0) + 1;
+      const caller = Object.entries(callers).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Not given';
+      d.intel.push({ centre, cohort, caller, from: r[0].date, to: r.at(-1).date, calls: r.length, conn: o.filter((x) => x && !NC.test(x)).length, toConnect: ci >= 0 ? ci + 1 : null, booked, toBook: bi >= 0 ? bi + 1 : null, talksToBook: bi >= 0 ? o.slice(0, bi + 1).filter((x) => x && !NC.test(x)).length : null, resched: cnt.rs || 0, demo: first, lastDemo, came, show, last: o.at(-1) || 'Not given', n: cnt });
+      for (let i = 0; i < r.length; i++) { const k = r[i].date + '|' + centre + '|' + cohort + '|' + (o[i] || 'Not given') + '|' + caller; days.set(k, (days.get(k) || 0) + 1); }
+    }
+    d.intelDays = [...days].map(([k, n]) => { const [date, centre, cohort, outcome, caller] = k.split('|'); return { date, centre, cohort, outcome, caller, n }; });
+  }
   for (const x of raw.futVisits ? get('futVisits', 'Date', { p: 'Contact', n: 'Name', c: 'Centre' }) : []) {
     const p = pid(x.p), centre = leadCentre(x.c) === 'Not filled' ? 'Not known' : leadCentre(x.c), near = (a) => Math.abs(Date.parse(a) - Date.parse(x.date)) / 864e5;
     const vs = (p && V.get(p)) || [], v = vs.filter((y) => near(y.date) <= 7).sort((a, b) => (a.centre === centre) - (b.centre === centre) || near(b.date) - near(a.date)).at(-1);
@@ -85,7 +109,7 @@ export function normalize(raw, { names = false, today } = {}) {
     s.channel = v && v.channel !== 'Other' ? v.channel : l && (l.channel === 'Meta' || l.channel === 'Google') ? l.channel : v || l ? 'Other' : 'Not matched';
   }
   d.cover = {};
-  for (const k of ['leads', 'meta', 'google', 'ads', 'hiring', 'visits', 'sales', 'appts', 'calls', 'futVisits']) { const x = d[k].map((r) => r.date).sort(); d.cover[k] = x.length ? { from: x[0], to: x.at(-1), rows: x.length } : null; }
+  for (const k of ['leads', 'meta', 'google', 'ads', 'hiring', 'visits', 'sales', 'appts', 'calls', 'futVisits', 'intelDays']) { const x = (d[k] || []).map((r) => r.date).sort(); d.cover[k] = x.length ? { from: x[0], to: x.at(-1), rows: x.length } : null; }
   { const x = d.ads.filter((r) => r.full).map((r) => r.date).sort(); d.cover.adsFull = x.length ? { from: x[0], to: x.at(-1), rows: x.length } : null; }
   // The sheets go back before 2025 and only rows from 2025 are sent, so January 2025 is complete.
   for (const k of ['visits', 'sales']) if (d.cover[k] && d.cover[k].from.startsWith('2025-01')) d.cover[k].from = '2025-01-01';

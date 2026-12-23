@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, Filter, MapPin, CalendarCheck, PhoneCall, Megaphone, Film, History, Images, LayoutGrid, CalendarDays, ListChecks, Database, Menu, GitCompareArrows, Network, UserPlus, ChevronDown, Check, X } from 'lucide-react';
+import { Sparkles, Filter, MapPin, CalendarCheck, PhoneCall, Headset, Megaphone, Film, History, Images, LayoutGrid, CalendarDays, ListChecks, Database, Menu, GitCompareArrows, Network, UserPlus, ChevronDown, Check, X } from 'lucide-react';
 import logo from './assets/logo.png';
 import { KINDS, loadData, openStore } from './store.js';
 import { PRESETS, resolve, span, monthStart, today, short } from './dates.js';
@@ -8,7 +8,7 @@ import * as P from './pages.jsx';
 
 const NAV = [
   ['', [['ask', 'Ask AI', Sparkles, P.Ask]]],
-  ['Performance', [['funnel', 'Full funnel', Filter, P.Funnel, 1], ['visits', 'Centre visits', MapPin, P.Visits, 1], ['appointments', 'Appointments', CalendarCheck, P.Appointments, 1], ['futwork', 'Futwork visits', PhoneCall, P.FutworkNames, 1], ['meta-ads', 'Meta ads', Megaphone, P.MetaAds, 1], ['campaigns', 'Campaigns', Network, P.Campaigns, 1], ['teacher-hiring', 'Teacher hiring', UserPlus, P.Hiring, 1]]],
+  ['Performance', [['funnel', 'Full funnel', Filter, P.Funnel, 1], ['visits', 'Centre visits', MapPin, P.Visits, 1], ['appointments', 'Appointments', CalendarCheck, P.Appointments, 1], ['futwork', 'Futwork visits', PhoneCall, P.FutworkNames, 1], ['futwork-intel', 'Futwork intel', Headset, P.FutworkIntel, 1], ['meta-ads', 'Meta ads', Megaphone, P.MetaAds, 1], ['campaigns', 'Campaigns', Network, P.Campaigns, 1], ['teacher-hiring', 'Teacher hiring', UserPlus, P.Hiring, 1]]],
   ['Content', [['content-bank', 'Content bank', Film, P.ContentBank, 1], ['change-history', 'Change history', History, P.Changes, 1], ['creative-bank', 'Creative bank', Images, P.CreativeBank], ['social-planner', 'Social planner', LayoutGrid, P.Planner]]],
   ['My day', [['my-calendar', 'Calendar', CalendarDays, P.Calendar], ['to-do', 'To-do list', ListChecks, P.Todo]]],
   ['Setup', [['data-sources', 'Data sources', Database, P.Sources]]],
@@ -72,7 +72,7 @@ export default function App({ saved }) {
       {data && <div className={'sample' + (data.live ? ' live' : '')}>{data.live ? `Live from your Google Sheets, updated at ${clock(data.asOf)}` : `Your real numbers, copied from your sheets on ${short(data.asOf.slice(0, 10))} at ${clock(data.asOf)}. They do not update by themselves yet.`}</div>}
       {fail && data && <p className="note">The sheets could not be reached just now. These are the last numbers, and the page keeps trying.</p>}
       {data && ['error', 'off'].includes(keep) && <p className="note">{keep === 'off' ? 'Saving is not available in this view, so anything you add will be lost when you close the page.' : 'Your last change was not saved. Check your connection and save it again.'}</p>}
-      {page !== 'ask' && <div className="top"><h1>{title}</h1>{scoped && <div className="filters"><DateFilter f={f} set={setF} r={r} solo={['change-history', 'campaigns', 'content-bank'].includes(page)} />{!['change-history', 'campaigns', 'content-bank'].includes(page) && <CompareBtn f={f} set={setF} />}{page !== 'change-history' && <label className="sel"><span className="sr">Centre</span><select id="centre" value={f.centre} onChange={(e) => setF({ ...f, centre: e.target.value })}>{VIEWS.map((v) => <option key={v}>{v}</option>)}</select></label>}</div>}</div>}
+      {page !== 'ask' && <div className="top"><h1>{title}</h1>{scoped && <div className="filters"><DateFilter f={f} set={setF} r={r} solo={['change-history', 'campaigns', 'content-bank'].includes(page)} />{!['change-history', 'campaigns', 'content-bank'].includes(page) && <CompareBtn f={f} set={setF} />}{!['change-history', 'futwork-intel'].includes(page) && <label className="sel"><span className="sr">Centre</span><select id="centre" value={f.centre} onChange={(e) => setF({ ...f, centre: e.target.value })}>{VIEWS.map((v) => <option key={v}>{v}</option>)}</select></label>}</div>}</div>}
       {!data ? <p className="empty">{fail === 401 ? <Login /> : fail ? 'The numbers could not be loaded. The page keeps trying.' : 'Loading your numbers…'}</p> : <Page compare={<CompareBtn f={f} set={setF} />} data={data} r={r} centre={f.centre} store={store} db={db} t={t} f={f} setF={setF} deck={deck} setDeck={setDeck} log={log} setLog={setLog} />}
     </main>
     <div className="tabs" role="navigation" aria-label="Main pages">{TABS.map((k) => { const [, n, I] = ALL.find((p) => p[0] === k); return <a key={k} href={'#' + k} aria-current={page === k ? 'page' : undefined}><I size={22} strokeWidth={1.8} />{n.replace('Full funnel', 'Funnel').replace(' list', '')}</a>; })}<button onClick={() => setMore(true)} aria-current={!TABS.includes(page) ? 'page' : undefined}><Menu size={22} strokeWidth={1.8} />More</button></div>
