@@ -82,7 +82,7 @@ export function normalize(raw, { names = false, today, pack = false } = {}) {
     const need = t.missing.filter((m) => ['Mobile', 'outcome', 'entrydate'].includes(m)); if (need.length) d.problems.push('intel: ' + need.join(', '));
     const NC = /^(not connected|voicemail)$/i, BK = /^demo visit (booked|rescheduled)$/i, OUT = { 'Not Connected': 'nc', Voicemail: 'vm', 'Busy or Improper Response': 'busy', 'Not Interested': 'ni', 'Schedule Call Back': 'cb', 'Demo Visit Booked': 'bk', 'Demo Visit Rescheduled': 'rs', 'Visit Already Scheduled or Done': 'vd' };
     const days = new Map(), G = new Map(), ds = t.rows.map((x) => x.date).sort(), mid = Date.parse(ds[Math.floor(ds.length / 2)] || '2026-01-01');
-    const fix = (dt) => { if (Math.abs(Date.parse(dt) - mid) < 100 * 864e5) return dt; const [y, m, dd] = dt.split('-'), sw = `${y}-${dd}-${m}`; return +dd <= 12 && Math.abs(Date.parse(sw) - mid) < 100 * 864e5 ? sw : dt; };
+    const fix = (dt) => { if (Math.abs(Date.parse(dt) - mid) < 50 * 864e5) return dt; const [y, m, dd] = dt.split('-'), sw = `${y}-${dd}-${m}`; return +dd <= 12 && Math.abs(Date.parse(sw) - mid) < 50 * 864e5 ? sw : dt; };
     for (const x of t.rows) x.date = fix(x.date);
     for (const x of t.rows) { const p = pid(x.p); if (!p) continue; (G.get(p) || G.set(p, []).get(p)).push(x); }
     d.intel = [];
