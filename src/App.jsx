@@ -7,6 +7,7 @@ import { VIEWS } from './metrics.js';
 import * as P from './pages.jsx';
 import { ReportMaker } from './Report.jsx';
 import { savePageSheets } from './ui.jsx';
+import { Picker } from './Picker.jsx';
 
 const NAV = [
   ['', [['ask', 'Ask AI', Sparkles, P.Ask], ['reports', 'Report generator', FileText, ReportMaker, 1]]],
@@ -67,6 +68,7 @@ export default function App({ saved }) {
     save: (v) => { const x = Object.fromEntries(Object.entries({ ...v, id: v.id || crypto.randomUUID() }).filter(([, y]) => y !== undefined)); put(k, (a) => (a.some((y) => y.id === x.id) ? a.map((y) => (y.id === x.id ? x : y)) : [...a, x])); api.current?.save(k, x).then(() => setKeep('ok'), bad); },
     remove: (id) => { put(k, (a) => a.filter((x) => x.id !== id)); api.current?.remove(k, id).catch(bad); } });
   const menu = <nav aria-label="Pages">{NAV.map(([g, items]) => <div key={g}>{g && <h3>{g}</h3>}{items.map(([k, n, I]) => <a key={k} href={'#' + k} aria-current={page === k ? 'page' : undefined}><I size={20} strokeWidth={1.8} />{n}</a>)}</div>)}</nav>;
+  const REPORT_PAGES = ['funnel', 'visits', 'appointments', 'futwork', 'futwork-intel', 'agents', 'meta-ads', 'teacher-hiring'];
   const brand = <a className="brand" href="#ask"><img src={logo} alt="" width="36" height="44" /><span>artium<br />academy</span></a>;
   return <div className="app"><aside>{brand}{menu}</aside>
     <div className="mhead">{brand}<span>{title}</span></div>
@@ -75,6 +77,7 @@ export default function App({ saved }) {
       {fail && data && <p className="note">The sheets could not be reached just now. These are the last numbers, and the page keeps trying.</p>}
       {data && ['error', 'off'].includes(keep) && <p className="note">{keep === 'off' ? 'Saving is not available in this view, so anything you add will be lost when you close the page.' : 'Your last change was not saved. Check your connection and save it again.'}</p>}
       {page !== 'ask' && <div className="top"><h1>{title}</h1><button className="pagesheets" title="Download every table on this page as an Excel file, one sheet per table" aria-label="Download this page as Excel sheets" onClick={() => { if (!savePageSheets(title, scoped ? `${short(r.now.from)} to ${short(r.now.to)}` : '')) alert('This page has no tables to download.'); }}><FileSpreadsheet size={18} /><span>Sheets</span></button>{scoped && <div className="filters"><DateFilter f={f} set={setF} r={r} solo={['change-history', 'campaigns', 'content-bank'].includes(page)} />{!['change-history', 'campaigns', 'content-bank'].includes(page) && <CompareBtn f={f} set={setF} />}{!['change-history', 'futwork-intel', 'agents'].includes(page) && <label className="sel"><span className="sr">Centre</span><select id="centre" value={f.centre} onChange={(e) => setF({ ...f, centre: e.target.value })}>{VIEWS.map((v) => <option key={v}>{v}</option>)}</select></label>}</div>}</div>}
+      {data && REPORT_PAGES.includes(page) && <Picker key={page} page={page} />}
       {!data ? <p className="empty">{fail === 401 ? <Login /> : fail ? 'The numbers could not be loaded. The page keeps trying.' : 'Loading your numbers…'}</p> : <Page compare={<CompareBtn f={f} set={setF} />} data={data} r={r} centre={f.centre} store={store} db={db} t={t} f={f} setF={setF} deck={deck} setDeck={setDeck} log={log} setLog={setLog} />}
     </main>
     <div className="tabs" role="navigation" aria-label="Main pages">{TABS.map((k) => { const [, n, I] = ALL.find((p) => p[0] === k); return <a key={k} href={'#' + k} aria-current={page === k ? 'page' : undefined}><I size={22} strokeWidth={1.8} />{n.replace('Full funnel', 'Funnel').replace(' list', '')}</a>; })}<button onClick={() => setMore(true)} aria-current={!TABS.includes(page) ? 'page' : undefined}><Menu size={22} strokeWidth={1.8} />More</button></div>
