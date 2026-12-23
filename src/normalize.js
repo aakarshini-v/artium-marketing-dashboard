@@ -90,7 +90,7 @@ export function normalize(raw, { names = false, today, pack = false } = {}) {
       const r = r0.map((x, i) => [x, i]).sort((a, b) => (a[0].date < b[0].date ? -1 : a[0].date > b[0].date ? 1 : a[1] - b[1])).map((a) => a[0]);
       const o = r.map((x) => String(x.o || '').trim()), ci = o.findIndex((x) => x && !NC.test(x)), bi = o.findIndex((x) => BK.test(x));
       const at = r.find((x) => /alwarpet|thorai|others/i.test(x.c))?.c, cohort = ((c) => (c ? c.replace(/\s+/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()) : 'Not given'))([...r].reverse().find((x) => x.co)?.co?.trim()), lc = (L.get(p) || []).at(-1);
-      const centre = at ? (/alwarpet/i.test(at) ? 'Alwarpet' : /thorai/i.test(at) ? 'Thoraipakkam' : 'Others') : /bangl|bangal/i.test(cohort) || lc?.city === 'Bangalore' ? 'Bangalore' : 'No centre yet';
+      const blr = /bangl|bangal/i.test(cohort) || lc?.city === 'Bangalore', centre = at && /alwarpet/i.test(at) ? 'Alwarpet' : at && /thorai/i.test(at) ? 'Thoraipakkam' : blr ? 'Bangalore' : at ? 'Others' : 'No centre yet';
       const booked = bi >= 0 ? r[bi].date : '', demos = r.filter((x, i) => BK.test(o[i])).map((x) => iso(x.e) || iso(x.w)).filter(Boolean).sort(), first = demos[0] || '', lastDemo = demos.at(-1) || '';
       const v = booked ? (V.get(p) || []).find((y) => y.date >= booked) : null, done = r.some((x) => /completed/i.test(x.ds));
       const came = v?.date || '', show = !booked ? '' : came ? (first && came > new Date(Date.parse(first) + 864e5).toISOString().slice(0, 10) ? 'Came later' : 'On time') : done ? 'On time' : lastDemo && lastDemo >= today ? 'Upcoming' : 'No-show';
